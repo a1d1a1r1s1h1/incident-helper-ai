@@ -135,9 +135,6 @@ export type IncidentEvent = z.infer<typeof incidentEventSchema>;
 export type IncidentEventList = z.infer<typeof incidentEventListSchema>;
 export type ServiceStatus = z.infer<typeof serviceStatusSchema>;
 
-/** Where a result came from. "fixture" only ever appears when explicitly enabled. */
-export type DataSource = "live" | "fixture";
-
 export type ApiFailureKind =
   | "not_configured"
   | "unreachable"
@@ -153,7 +150,7 @@ export type ApiFailure = {
   error: { kind: ApiFailureKind; message: string; status?: number };
 };
 
-export type ApiSuccess<T> = { ok: true; source: DataSource; fetchedAt: string; data: T };
+export type ApiSuccess<T> = { ok: true; fetchedAt: string; data: T };
 
-/** What the server functions return: a result or a typed failure, never sample data in place of one. */
+/** What the server functions return: live data or a typed failure. Never sample data in place of one. */
 export type ApiResult<T> = ApiSuccess<T> | ApiFailure;

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -113,10 +113,48 @@ describe("the backend credentials never reach the browser", () => {
     }
   });
 
-  it("nothing is exposed to the client through a VITE_ variable", () => {
-    for (const file of sourceFiles(SRC)) {
-      expect(read(file), file).not.toMatch(/VITE_INCIDENTGPT/);
+  // The one client-visible switch. It is a non-secret UI toggle (demo data on/off).
+  const ALLOWED_VITE = "VITE_INCIDENTGPT_FIXTURES";
+  const ROOT = path.resolve(SRC, "..");
+  const envFiles = [".env", ".env.integration.example"]
+    .map((name) => path.join(ROOT, name))
+    .filter((file) => existsSync(file));
+
+  it("the only VITE_INCIDENTGPT variable is the non-secret fixtures flag", () => {
+    // Anything else under that prefix would be baked into the browser bundle: the
+    // backend URL, the token, the operator allowlist must stay server-only.
+    for (const file of [...sourceFiles(SRC), ...envFiles]) {
+      for (const name of read(file).match(/VITE_INCIDENTGPT\w*/g) ?? []) {
+        expect(name, file).toBe(ALLOWED_VITE);
+      }
     }
+  });
+
+  it("no VITE_ variable is named after the backend token, URL or operator allowlist", () => {
+    const sensitive = /VITE_\w*(INCIDENTGPT_API|OPERATOR|ALLOWLIST|SERVICE_TOKEN)\w*/;
+    for (const file of [...sourceFiles(SRC), ...envFiles]) {
+      expect(read(file), file).not.toMatch(sensitive);
+    }
+  });
+
+  it("the fixtures flag is read in exactly one place, and demo mode cannot reach the network", () => {
+    // (Reads, not mentions: comments and docs may name the flag.)
+    const readers = sourceFiles(SRC).filter((f) =>
+      new RegExp(String.raw`import\.meta\.env\.${ALLOWED_VITE}`).test(read(f)),
+    );
+    expect(readers.map((f) => path.basename(f))).toEqual(["data-mode.tsx"]);
+    // data-mode decides between live and fixtures; it must not import the server
+    // functions or the backend client, so fixture mode has no way to make a request.
+    expect(read(path.join(HERE, "data-mode.tsx"))).not.toMatch(
+      /from\s+["'][^"']*(incidents\.functions|client\.server|incidents\.server)["']/,
+    );
+  });
+
+  it("only source.ts imports the server functions", () => {
+    const importers = sourceFiles(SRC).filter((f) =>
+      /from\s+["'][^"']*incidents\.functions["']/.test(read(f)),
+    );
+    expect(importers.map((f) => path.basename(f))).toEqual(["source.ts"]);
   });
 
   it("the route files never import the backend client", () => {

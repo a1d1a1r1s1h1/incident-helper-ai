@@ -13,11 +13,13 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedClustersRouteImport } from './routes/_authenticated/clusters'
+import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedInfrastructureRouteImport } from './routes/_authenticated/infrastructure'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as AuthenticatedChatIndexRouteImport } from './routes/_authenticated/chat.index'
 import { Route as AuthenticatedChatThreadIdRouteImport } from './routes/_authenticated/chat.$threadId'
 import { Route as AuthenticatedIncidentsIndexRouteImport } from './routes/_authenticated/incidents.index'
-import { Route as AuthenticatedIncidentsIncidentIdRouteImport } from './routes/_authenticated/incidents.$incidentId'
+import { Route as AuthenticatedIncidentsIdRouteImport } from './routes/_authenticated/incidents.$id'
 import { Route as ApiPublicIngestRouteImport } from './routes/api/public/ingest'
 
 const IndexRoute = IndexRouteImport.update({
@@ -39,6 +41,17 @@ const AuthenticatedClustersRoute = AuthenticatedClustersRouteImport.update({
   path: '/clusters',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedInfrastructureRoute =
+  AuthenticatedInfrastructureRouteImport.update({
+    id: '/infrastructure',
+    path: '/infrastructure',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
@@ -61,10 +74,10 @@ const AuthenticatedIncidentsIndexRoute =
     path: '/incidents/',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
-const AuthenticatedIncidentsIncidentIdRoute =
-  AuthenticatedIncidentsIncidentIdRouteImport.update({
-    id: '/incidents/$incidentId',
-    path: '/incidents/$incidentId',
+const AuthenticatedIncidentsIdRoute =
+  AuthenticatedIncidentsIdRouteImport.update({
+    id: '/incidents/$id',
+    path: '/incidents/$id',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const ApiPublicIngestRoute = ApiPublicIngestRouteImport.update({
@@ -77,9 +90,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/clusters': typeof AuthenticatedClustersRoute
+  '/dashboard': typeof AuthenticatedDashboardRoute
+  '/infrastructure': typeof AuthenticatedInfrastructureRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
-  '/incidents/$incidentId': typeof AuthenticatedIncidentsIncidentIdRoute
+  '/incidents/$id': typeof AuthenticatedIncidentsIdRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/chat/': typeof AuthenticatedChatIndexRoute
   '/incidents/': typeof AuthenticatedIncidentsIndexRoute
@@ -88,9 +103,11 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/clusters': typeof AuthenticatedClustersRoute
+  '/dashboard': typeof AuthenticatedDashboardRoute
+  '/infrastructure': typeof AuthenticatedInfrastructureRoute
   '/api/chat': typeof ApiChatRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
-  '/incidents/$incidentId': typeof AuthenticatedIncidentsIncidentIdRoute
+  '/incidents/$id': typeof AuthenticatedIncidentsIdRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/chat': typeof AuthenticatedChatIndexRoute
   '/incidents': typeof AuthenticatedIncidentsIndexRoute
@@ -101,9 +118,11 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/auth': typeof AuthRoute
   '/_authenticated/clusters': typeof AuthenticatedClustersRoute
+  '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/_authenticated/infrastructure': typeof AuthenticatedInfrastructureRoute
   '/api/chat': typeof ApiChatRoute
   '/_authenticated/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
-  '/_authenticated/incidents/$incidentId': typeof AuthenticatedIncidentsIncidentIdRoute
+  '/_authenticated/incidents/$id': typeof AuthenticatedIncidentsIdRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
   '/_authenticated/chat/': typeof AuthenticatedChatIndexRoute
   '/_authenticated/incidents/': typeof AuthenticatedIncidentsIndexRoute
@@ -114,9 +133,11 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/clusters'
+    | '/dashboard'
+    | '/infrastructure'
     | '/api/chat'
     | '/chat/$threadId'
-    | '/incidents/$incidentId'
+    | '/incidents/$id'
     | '/api/public/ingest'
     | '/chat/'
     | '/incidents/'
@@ -125,9 +146,11 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/clusters'
+    | '/dashboard'
+    | '/infrastructure'
     | '/api/chat'
     | '/chat/$threadId'
-    | '/incidents/$incidentId'
+    | '/incidents/$id'
     | '/api/public/ingest'
     | '/chat'
     | '/incidents'
@@ -137,9 +160,11 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/_authenticated/clusters'
+    | '/_authenticated/dashboard'
+    | '/_authenticated/infrastructure'
     | '/api/chat'
     | '/_authenticated/chat/$threadId'
-    | '/_authenticated/incidents/$incidentId'
+    | '/_authenticated/incidents/$id'
     | '/api/public/ingest'
     | '/_authenticated/chat/'
     | '/_authenticated/incidents/'
@@ -183,6 +208,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedClustersRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/dashboard': {
+      id: '/_authenticated/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof AuthenticatedDashboardRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/infrastructure': {
+      id: '/_authenticated/infrastructure'
+      path: '/infrastructure'
+      fullPath: '/infrastructure'
+      preLoaderRoute: typeof AuthenticatedInfrastructureRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/api/chat': {
       id: '/api/chat'
       path: '/api/chat'
@@ -211,11 +250,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedIncidentsIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/_authenticated/incidents/$incidentId': {
-      id: '/_authenticated/incidents/$incidentId'
-      path: '/incidents/$incidentId'
-      fullPath: '/incidents/$incidentId'
-      preLoaderRoute: typeof AuthenticatedIncidentsIncidentIdRouteImport
+    '/_authenticated/incidents/$id': {
+      id: '/_authenticated/incidents/$id'
+      path: '/incidents/$id'
+      fullPath: '/incidents/$id'
+      preLoaderRoute: typeof AuthenticatedIncidentsIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/api/public/ingest': {
@@ -230,16 +269,20 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteChildren {
   AuthenticatedClustersRoute: typeof AuthenticatedClustersRoute
+  AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
+  AuthenticatedInfrastructureRoute: typeof AuthenticatedInfrastructureRoute
   AuthenticatedChatThreadIdRoute: typeof AuthenticatedChatThreadIdRoute
-  AuthenticatedIncidentsIncidentIdRoute: typeof AuthenticatedIncidentsIncidentIdRoute
+  AuthenticatedIncidentsIdRoute: typeof AuthenticatedIncidentsIdRoute
   AuthenticatedChatIndexRoute: typeof AuthenticatedChatIndexRoute
   AuthenticatedIncidentsIndexRoute: typeof AuthenticatedIncidentsIndexRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedClustersRoute: AuthenticatedClustersRoute,
+  AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
+  AuthenticatedInfrastructureRoute: AuthenticatedInfrastructureRoute,
   AuthenticatedChatThreadIdRoute: AuthenticatedChatThreadIdRoute,
-  AuthenticatedIncidentsIncidentIdRoute: AuthenticatedIncidentsIncidentIdRoute,
+  AuthenticatedIncidentsIdRoute: AuthenticatedIncidentsIdRoute,
   AuthenticatedChatIndexRoute: AuthenticatedChatIndexRoute,
   AuthenticatedIncidentsIndexRoute: AuthenticatedIncidentsIndexRoute,
 }

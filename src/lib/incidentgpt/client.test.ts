@@ -64,22 +64,31 @@ describe("configuration fails closed", () => {
     }
   });
 
-  it("treats an unrecognised mode as a misconfiguration, never as fixtures", async () => {
-    const { client, fetch } = liveClient(json(incidents), {
-      ...LIVE,
-      INCIDENTGPT_API_MODE: "demo",
-    });
-    expect((await failureOf(client.listIncidents())).kind).toBe("not_configured");
-    expect(fetch).not.toHaveBeenCalled();
+  it("rejects the retired server-side fixture switch instead of silently ignoring it", async () => {
+    for (const mode of ["fixture", "demo", "live"]) {
+      const { client, fetch } = liveClient(json(incidents), {
+        ...LIVE,
+        INCIDENTGPT_API_MODE: mode,
+      });
+      const error = await failureOf(client.listIncidents());
+      expect(error.kind).toBe("not_configured");
+      expect(error.message).toMatch(/VITE_INCIDENTGPT_FIXTURES/);
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  });
+
+  it("treats an empty mode as unset", async () => {
+    const { client, fetch } = liveClient(json(incidents), { ...LIVE, INCIDENTGPT_API_MODE: "  " });
+    expect((await client.listIncidents()).items.length).toBe(incidents.items.length);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });
 
 describe("a live request", () => {
-  it("returns parsed data labelled as live", async () => {
+  it("returns the parsed backend data", async () => {
     const { client } = liveClient(json(incidents));
     const result = await client.listIncidents();
-    expect(result.source).toBe("live");
-    expect(result.data.items.length).toBe(incidents.items.length);
+    expect(result.items.length).toBe(incidents.items.length);
   });
 
   it("sends the token, the actor claim, and refuses to follow redirects", async () => {
@@ -125,7 +134,7 @@ describe("a live request", () => {
 
   it("fetches one incident and its events", async () => {
     const one = liveClient(json(detail));
-    expect((await one.client.getIncident(ID)).data.summary.incident_id).toBe(ID);
+    expect((await one.client.getIncident(ID)).summary.incident_id).toBe(ID);
     expect((one.fetch.mock.calls[0] as unknown as [string])[0]).toBe(
       `http://localhost:8000/api/v1/incidents/${ID}`,
     );
@@ -174,7 +183,7 @@ describe("a live failure is reported as a failure -- never replaced with sample 
     expect(error.message).toMatch(/redirect/i);
   });
 
-  it("reports an unreachable backend, even though fixtures exist", async () => {
+  it("reports an unreachable backend as a failure, with no data", async () => {
     const fetch = vi.fn(async () => {
       throw new TypeError("fetch failed");
     });
@@ -220,41 +229,25 @@ describe("a live failure is reported as a failure -- never replaced with sample 
   });
 });
 
-describe("fixture mode is explicit, labelled, and read-only", () => {
-  const FIXTURE = { INCIDENTGPT_API_MODE: "fixture" };
-
-  it("serves the recorded responses, labelled as fixtures, with no network", async () => {
-    const { client, fetch } = liveClient(json({}), FIXTURE);
-    const list = await client.listIncidents();
-    expect(list.source).toBe("fixture");
-    expect(list.data.items.length).toBe(incidents.items.length);
-    expect((await client.getIncident(ID)).source).toBe("fixture");
-    expect((await client.listIncidentEvents(ID)).source).toBe("fixture");
-    expect((await client.getStatus()).source).toBe("fixture");
-    expect(fetch).not.toHaveBeenCalled();
+describe("there is no server-side fixture mode", () => {
+  it("never answers a failed request with recorded data", async () => {
+    const down = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const client = createIncidentGptClient({
+      env: LIVE,
+      fetch: down as unknown as typeof globalThis.fetch,
+    });
+    await expect(client.listIncidents()).rejects.toMatchObject({ kind: "unreachable" });
+    await expect(client.getIncident(ID)).rejects.toMatchObject({ kind: "unreachable" });
+    await expect(client.listIncidentEvents(ID)).rejects.toMatchObject({ kind: "unreachable" });
+    await expect(client.getStatus()).rejects.toMatchObject({ kind: "unreachable" });
   });
 
-  it("does not need, and ignores, a backend URL or token", async () => {
-    const { client, fetch } = liveClient(json({}), { ...LIVE, ...FIXTURE });
-    expect((await client.listIncidents()).source).toBe("fixture");
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("accepts the mode in any case with surrounding spaces", async () => {
-    const { client } = liveClient(json({}), { INCIDENTGPT_API_MODE: "  FIXTURE " });
-    expect((await client.listIncidents()).source).toBe("fixture");
-  });
-
-  it("does not invent an incident it never recorded", async () => {
-    const { client } = liveClient(json({}), FIXTURE);
+  it("makes a request for an id it was never recorded under, rather than answering from a sample", async () => {
     const unknown = "00000000-0000-4000-8000-000000000000";
+    const { client, fetch } = liveClient(json({ detail: "nope" }, 404));
     expect((await failureOf(client.getIncident(unknown))).kind).toBe("not_found");
-    expect((await failureOf(client.listIncidentEvents(unknown))).kind).toBe("not_found");
-  });
-
-  it("is off unless asked for: the default mode is live", async () => {
-    const { client, fetch } = liveClient(json(incidents), { ...LIVE, INCIDENTGPT_API_MODE: "" });
-    expect((await client.listIncidents()).source).toBe("live");
     expect(fetch).toHaveBeenCalledOnce();
   });
 });

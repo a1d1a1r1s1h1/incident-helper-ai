@@ -10,15 +10,14 @@ recorded 2026-10-15), saved byte-for-byte, so they are deliberately not reformat
 | `incident-detail.json` | `GET /api/v1/incidents/{id}`        |
 | `incident-events.json` | `GET /api/v1/incidents/{id}/events` |
 
-They are used in two places:
+They are used by the **tests only**: the Zod schemas, the mapper (`mappers.ts`) and the pages are checked
+against real data, not hand-written guesses, so a contract change in the backend shows up here. They are
+never imported by app code, so they do not ship to the browser (`scripts/check-bundle.mjs` checks).
 
-- **Tests.** The Zod schemas and the page components are checked against real data, not hand-written
-  guesses, so a contract change in the backend shows up here.
-- **Explicit fixture mode.** With `INCIDENTGPT_API_MODE=fixture` the server serves these instead of
-  calling the backend, and every page is labelled "Recorded sample data — not live." Only the one
-  recorded incident exists in this mode; asking for any other id is "not found".
-
-They are **never** a fallback. If a live request fails, the page shows the failure.
+They are **not** the demo data. The demo data shown in explicit fixture mode (`?fixtures=1` or
+`VITE_INCIDENTGPT_FIXTURES=true`) is `src/lib/incidentgpt/fixtures.ts`, which is simulated, labelled
+"Demo data" everywhere and makes no backend request. There is no server-side fixture mode, and a failed
+live request is never answered with either kind of sample.
 
 To re-record after the backend contract changes, fetch the four endpoints with the service token and
 overwrite these files. Do not edit them by hand, and do not put a token in them.

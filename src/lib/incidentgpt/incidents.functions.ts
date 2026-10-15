@@ -6,10 +6,10 @@
  * server. The browser never receives the backend's URL or token; this file ships to
  * the browser only as RPC stubs.
  *
- * They return a typed result: `{ ok: true, source, data }` or `{ ok: false, error }`.
+ * They return a typed result: `{ ok: true, fetchedAt, data }` or `{ ok: false, error }`.
  * A failed backend request is returned as a failure. It is never replaced with
- * sample data -- `source` is "fixture" only if the server was explicitly started in
- * fixture mode, and the UI labels that loudly.
+ * sample data; demo data is a separate, explicit, browser-side mode that never
+ * calls these at all (src/lib/incidentgpt/data-mode.tsx).
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -20,6 +20,7 @@ import {
   type IncidentDetail,
   type IncidentEventList,
   type IncidentList,
+  type ServiceStatus,
 } from "./schemas";
 
 // The backend client holds the service token, so each handler loads
@@ -29,6 +30,13 @@ import {
 // guard.test.ts and scripts/check-bundle.mjs both enforce this.
 
 const incidentId = z.string().regex(UUID_PATTERN, "not a valid incident id");
+
+export const getStatusFn = createServerFn({ method: "POST" })
+  .middleware([requireOperator])
+  .handler(async (): Promise<ApiResult<ServiceStatus>> => {
+    const { getStatus } = await import("./incidents.server");
+    return getStatus();
+  });
 
 export const listIncidentsFn = createServerFn({ method: "POST" })
   .middleware([requireOperator])

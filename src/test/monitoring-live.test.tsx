@@ -1,0 +1,138 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import type { ComponentType, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createIncidentGptClient } from "@/lib/incidentgpt/client.server";
+
+// Opt-in, read-only: renders Lovable's real pages from the LIVE FastAPI backend and
+// compares what is on screen with what the API itself returns (the oracle).
+//
+//   INCIDENTGPT_LIVE_TEST=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run src/test/monitoring-live.test.tsx
+//
+// Replaced here: the router and the server-function transport (no Supabase session in a
+// test), the latter by the real server-side wrapper over the real backend client, so the
+// data is exactly what an operator's request would fetch. It does not exercise sign-in or
+// the operator gate (unit-tested separately); it proves the part after them.
+const enabled = process.env.INCIDENTGPT_LIVE_TEST === "1";
+const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
+
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => (options: unknown) => ({ options, useParams: () => route.params }),
+  Link: ({
+    children,
+    to,
+    params,
+  }: {
+    children?: ReactNode;
+    to: string;
+    params?: Record<string, string>;
+  }) => <a href={to.replace("$id", params?.id ?? "")}>{children}</a>,
+}));
+vi.mock("@tanstack/react-start", () => ({ useServerFn: <T,>(fn: T) => fn }));
+vi.mock("@/lib/incidentgpt/incidents.functions", async () => {
+  const server = await import("@/lib/incidentgpt/incidents.server");
+  const actor = "live-test";
+  return {
+    getStatusFn: () => server.getStatus(),
+    listIncidentsFn: ({ data }: { data: Parameters<typeof server.listIncidents>[0] }) =>
+      server.listIncidents(data, actor),
+    getIncidentFn: ({ data }: { data: { incidentId: string } }) =>
+      server.getIncident(data.incidentId, actor),
+    listIncidentEventsFn: ({ data }: { data: { incidentId: string; after: number } }) =>
+      server.listIncidentEvents(data.incidentId, { after: data.after }, actor),
+  };
+});
+
+async function page(modulePath: string): Promise<ComponentType> {
+  const module = (await import(/* @vite-ignore */ modulePath)) as {
+    Route: { options: { component: ComponentType } };
+  };
+  return module.Route.options.component;
+}
+async function show(modulePath: string) {
+  const Page = await page(modulePath);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <Page />
+    </QueryClientProvider>,
+  );
+}
+
+describe.skipIf(!enabled)("Lovable's pages rendering the live FastAPI backend", () => {
+  const api = createIncidentGptClient();
+
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/");
+    sessionStorage.clear();
+    route.params = {};
+  });
+  afterEach(() => cleanup());
+
+  it("the incident list shows the incidents the backend actually has", async () => {
+    const oracle = await api.listIncidents({ limit: 200, state: "all", dedupe: true });
+    expect(oracle.items.length).toBeGreaterThan(0);
+
+    const { container } = await show("@/routes/_authenticated/incidents.index");
+    await screen.findByText(/live · updated/i, {}, { timeout: 15_000 });
+
+    // Every incident the API returned is on screen, by id, linking to its own page.
+    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(oracle.items.map((item) => `/incidents/${item.incident_id}`));
+    for (const item of oracle.items) {
+      expect(container.textContent).toContain(item.incident_id);
+    }
+    // Active/past counts are the backend's own, and nothing is called resolved or demo.
+    const active = oracle.items.filter((item) => item.state === "active").length;
+    if (active > 0) expect(screen.getAllByText("Active")).toHaveLength(active);
+    expect(container.textContent).not.toMatch(/resolved|mitigated|demo data/i);
+    console.log(
+      `[live] incident list rendered ${oracle.items.length} real incidents ` +
+        `(${active} active, ${oracle.items.length - active} past); first: ${oracle.items[0]!.incident_id}`,
+    );
+  });
+
+  it("an investigation page shows what the backend says about that incident", async () => {
+    const list = await api.listIncidents({ limit: 200, state: "all", dedupe: true });
+    const target = list.items.find((item) => item.top_category) ?? list.items[0]!;
+    const oracle = await api.getIncident(target.incident_id);
+    route.params = { id: target.incident_id };
+
+    const { container } = await show("@/routes/_authenticated/incidents.$id");
+    expect(
+      await screen.findByText(oracle.narrative.headline, {}, { timeout: 15_000 }),
+    ).toBeTruthy();
+
+    expect(screen.getByText(oracle.narrative.verdict.summary)).toBeTruthy();
+    expect(container.textContent).toContain(oracle.summary.incident_id);
+    if (oracle.scope?.pod) expect(container.textContent).toContain(oracle.scope.pod);
+    if (oracle.correlation?.hypotheses[0]) {
+      expect(
+        screen.getAllByText(oracle.correlation.hypotheses[0].hypothesis_score.toFixed(2)).length,
+      ).toBeGreaterThan(0);
+    }
+    if (oracle.snapshot)
+      expect(container.textContent).toContain(oracle.snapshot.evidence_snapshot_id);
+    expect(container.textContent).not.toMatch(/resolved|mitigated|demo data/i);
+    expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
+    console.log(
+      `[live] investigation rendered for ${target.incident_id}: "${oracle.narrative.headline}"`,
+    );
+  });
+
+  it("the overview shows the backend's own counts", async () => {
+    const oracle = await api.listIncidents({ limit: 200, state: "all", dedupe: true });
+    await show("@/routes/_authenticated/dashboard");
+    await screen.findByText(/live · updated/i, {}, { timeout: 15_000 });
+    expect(screen.getByText("Active incidents").nextElementSibling?.textContent).toBe(
+      String(oracle.counts.active),
+    );
+    expect(screen.getByText("Past incidents").nextElementSibling?.textContent).toBe(
+      String(oracle.counts.past),
+    );
+    expect(screen.getByText("ok")).toBeTruthy(); // the backend's database
+    console.log(
+      `[live] overview rendered counts active=${oracle.counts.active} past=${oracle.counts.past}`,
+    );
+  });
+});

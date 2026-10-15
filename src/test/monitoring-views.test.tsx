@@ -1,0 +1,446 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ComponentType, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  getIncidentFn,
+  getStatusFn,
+  listIncidentEventsFn,
+  listIncidentsFn,
+} from "@/lib/incidentgpt/incidents.functions";
+import detailJson from "@/lib/incidentgpt/fixtures/incident-detail.json";
+import eventsJson from "@/lib/incidentgpt/fixtures/incident-events.json";
+import listJson from "@/lib/incidentgpt/fixtures/incidents.json";
+import statusJson from "@/lib/incidentgpt/fixtures/status.json";
+import {
+  incidentDetailSchema,
+  incidentEventListSchema,
+  incidentListSchema,
+  serviceStatusSchema,
+  type ApiFailureKind,
+} from "@/lib/incidentgpt/schemas";
+
+// The pages exactly as Lovable built them, wired to the real hooks and mapper, fed the
+// REAL recorded backend responses. Only two framework seams are replaced: the router
+// (so a page can render on its own) and the server-function transport (so no Supabase
+// session or network is needed). Everything between -- useViewData, source.ts, the
+// mapper, the view gate, the components -- is the real code.
+const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
+
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => (options: unknown) => ({ options, useParams: () => route.params }),
+  Link: ({
+    children,
+    to,
+    params,
+    className,
+  }: {
+    children?: ReactNode;
+    to: string;
+    params?: Record<string, string>;
+    className?: string;
+  }) => (
+    <a href={to.replace("$id", params?.id ?? "")} className={className}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@tanstack/react-start", () => ({ useServerFn: <T,>(fn: T) => fn }));
+vi.mock("@/lib/incidentgpt/incidents.functions", () => ({
+  getStatusFn: vi.fn(),
+  listIncidentsFn: vi.fn(),
+  getIncidentFn: vi.fn(),
+  listIncidentEventsFn: vi.fn(),
+}));
+
+const list = incidentListSchema.parse(listJson);
+const detail = incidentDetailSchema.parse(detailJson);
+const events = incidentEventListSchema.parse(eventsJson);
+const status = serviceStatusSchema.parse(statusJson);
+const INCIDENT_ID = detail.summary.incident_id;
+
+const mocks = {
+  status: getStatusFn as unknown as Mock,
+  list: listIncidentsFn as unknown as Mock,
+  incident: getIncidentFn as unknown as Mock,
+  events: listIncidentEventsFn as unknown as Mock,
+};
+const callsToBackend = () =>
+  Object.values(mocks).reduce((total, mock) => total + mock.mock.calls.length, 0);
+
+const ok = (data: unknown) => ({ ok: true, fetchedAt: "2026-10-15T20:00:00.000Z", data });
+const fail = (kind: ApiFailureKind, message: string) => ({ ok: false, error: { kind, message } });
+
+function backendUp() {
+  mocks.status.mockResolvedValue(ok(status));
+  mocks.list.mockResolvedValue(ok(list));
+  mocks.incident.mockResolvedValue(ok(detail));
+  mocks.events.mockResolvedValue(ok(events));
+}
+
+async function page(modulePath: string): Promise<ComponentType> {
+  const module = (await import(/* @vite-ignore */ modulePath)) as {
+    Route: { options: { component: ComponentType } };
+  };
+  return module.Route.options.component;
+}
+const PAGES = {
+  incidents: () => page("@/routes/_authenticated/incidents.index"),
+  incident: () => page("@/routes/_authenticated/incidents.$id"),
+  dashboard: () => page("@/routes/_authenticated/dashboard"),
+  infrastructure: () => page("@/routes/_authenticated/infrastructure"),
+};
+
+async function show(which: keyof typeof PAGES) {
+  const Page = await PAGES[which]();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <Page />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  Object.values(mocks).forEach((mock) => mock.mockReset());
+  window.history.replaceState({}, "", "/");
+  sessionStorage.clear();
+  route.params = {};
+});
+afterEach(() => cleanup());
+
+describe("the incident list, with real backend data", () => {
+  beforeEach(backendUp);
+
+  it("lists the incidents the backend returned, by their real fields", async () => {
+    const { container } = await show("incidents");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getAllByRole("link").length).toBe(list.items.length);
+    expect(screen.getAllByText("Latency degradation — checkout").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Memory exhaustion — payment").length).toBeGreaterThan(0);
+    expect(container.textContent).toContain(list.items[0]!.incident_id);
+    for (const stage of new Set(list.items.map((i) => i.pipeline_stage))) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("links each incident to its own investigation page", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(list.items.map((i) => `/incidents/${i.incident_id}`));
+  });
+
+  it("keeps active and past apart, and never shows a past incident as resolved", async () => {
+    const { container } = await show("incidents");
+    await screen.findByText(/live · updated/i);
+    const active = list.items.filter((i) => i.state === "active").length;
+    const past = list.items.filter((i) => i.state === "past").length;
+    expect(screen.getAllByText("Active")).toHaveLength(active);
+    expect(screen.getAllByText(/^Past/)).toHaveLength(past);
+    expect(screen.getByRole("button", { name: `active (${active})` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: `past (${past})` })).toBeTruthy();
+    for (const badge of screen.getAllByText(/^Past/)) {
+      expect(badge.className).not.toMatch(/success/); // never styled as "good"
+    }
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+  });
+
+  it("shows no severity: the backend has none, so there is no column and no filter for it", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    expect(screen.queryByText("Sev")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^sev[1-4]$/i })).toBeNull();
+  });
+
+  it("says an incident abstained instead of naming a cause, and shows the score as a score", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getAllByText(/No diagnosis \(abstained\)/).length).toBe(
+      list.items.filter((i) => i.abstained).length,
+    );
+    expect(screen.getAllByText(/^score 0\.\d\d$/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/%/)).toBeNull(); // not a probability
+  });
+
+  it("filters by state", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    fireEvent.click(screen.getByRole("button", { name: /^active \(/ }));
+    expect(screen.getAllByRole("link")).toHaveLength(
+      list.items.filter((i) => i.state === "active").length,
+    );
+  });
+
+  it("is labelled live, never demo", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    expect(screen.queryByText(/demo data/i)).toBeNull();
+  });
+});
+
+describe("one incident, with real backend data", () => {
+  beforeEach(() => {
+    backendUp();
+    route.params = { id: INCIDENT_ID };
+  });
+
+  it("shows the backend's own account of what happened", async () => {
+    await show("incident");
+    expect(await screen.findByText(detail.narrative.headline)).toBeTruthy();
+    expect(screen.getByText(detail.narrative.verdict.summary)).toBeTruthy();
+    for (const finding of detail.narrative.findings) {
+      expect(screen.getByText(finding)).toBeTruthy();
+    }
+    expect(
+      screen.getByText(/rules-based diagnosis — the live pipeline does not use an llm/i),
+    ).toBeTruthy();
+    expect(mocks.incident).toHaveBeenCalledWith({ data: { incidentId: INCIDENT_ID } });
+    expect(mocks.events).toHaveBeenCalledWith({ data: { incidentId: INCIDENT_ID, after: 0 } });
+  });
+
+  it("shows it as past and aged out, with the honest reason, and not as resolved", async () => {
+    const { container } = await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.getByText("Past · aged out")).toBeTruthy();
+    expect(screen.getByText(/nothing in the pipeline verified that it was fixed/i)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+    expect(screen.getByText("Memory exhaustion — payment")).toBeTruthy();
+  });
+
+  it("shows the pipeline as far as it got, without claiming it is still running", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.getAllByText("Awaiting approval").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("reached").length).toBe(5);
+    expect(screen.queryByText("running")).toBeNull();
+  });
+
+  it("ranks the real hypotheses and their scores, and says a score is not a probability", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.getAllByText("Memory exhaustion").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(detail.correlation!.hypotheses[0]!.hypothesis_score.toFixed(2)),
+    ).toBeTruthy();
+    expect(screen.getByText(/not a calibrated probability/i)).toBeTruthy();
+    expect(
+      screen.getByText(new RegExp(`at least ${detail.correlation!.abstain_threshold}`)),
+    ).toBeTruthy();
+  });
+
+  it("shows the scope the backend resolved, the real timeline and the frozen snapshot", async () => {
+    const { container } = await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(container.textContent).toContain(detail.scope!.pod!);
+    expect(container.textContent).toContain(detail.scope!.node!);
+    expect(screen.getByText("Incident detected")).toBeTruthy();
+    expect(screen.getByText("OOMKilled · namespace demo")).toBeTruthy();
+    expect(container.textContent).toContain(detail.snapshot!.evidence_snapshot_id);
+    expect(container.textContent).toContain(detail.snapshot!.snapshot_hash!);
+  });
+
+  it("marks what the backend does not provide as unavailable, and shows no invented data", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.getByText(/Metric time series/).parentElement?.textContent).toMatch(
+      /unavailable/,
+    );
+    expect(screen.getByText(/The dependency graph/).parentElement?.textContent).toMatch(
+      /unavailable/,
+    );
+    expect(screen.getByText(/Remediation proposals/).parentElement?.textContent).toMatch(
+      /unavailable/,
+    );
+    expect(screen.getByText(/No AI explanation supplied by the backend/)).toBeTruthy();
+    expect(screen.getByText("n/a")).toBeTruthy(); // severity
+  });
+
+  it("keeps remediation disabled: there is nothing to approve or reject", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
+  });
+
+  it("still shows the incident when only the timeline fails to load", async () => {
+    mocks.events.mockResolvedValue(
+      fail("upstream", "The IncidentGPT backend returned an error (HTTP 500)"),
+    );
+    await show("incident");
+    expect(await screen.findByText(detail.narrative.headline)).toBeTruthy();
+    expect(screen.getByText(/The event timeline/).parentElement?.textContent).toMatch(
+      /unavailable/,
+    );
+  });
+
+  it("says not found for an incident the backend does not have", async () => {
+    mocks.incident.mockResolvedValue(fail("not_found", "Not found"));
+    await show("incident");
+    expect(await screen.findByText("Not found")).toBeTruthy();
+    expect(screen.queryByText(detail.narrative.headline)).toBeNull();
+  });
+
+  it("does not ask the backend about an id that cannot be an incident (and is not a demo id in live mode)", async () => {
+    route.params = { id: "INC-2041" };
+    await show("incident");
+    expect(await screen.findByText("Not found")).toBeTruthy();
+    expect(callsToBackend()).toBe(0);
+  });
+});
+
+describe("the overview, with real backend data", () => {
+  beforeEach(backendUp);
+
+  it("reports the backend's own counts and the database state", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText("Active incidents").nextElementSibling?.textContent).toBe(
+      String(list.counts.active),
+    );
+    expect(screen.getByText("Past incidents").nextElementSibling?.textContent).toBe(
+      String(list.counts.past),
+    );
+    expect(screen.getByText(`Seen in the last ${list.active_window_minutes} min`)).toBeTruthy();
+    expect(screen.getByText("ok")).toBeTruthy(); // backend database
+  });
+
+  it("does not claim past incidents were fixed, and has no 'resolved' count", async () => {
+    const { container } = await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText(/Not a count of fixed incidents/)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/resolved/i);
+  });
+
+  it("marks health, MTTR, metrics, clusters and services as unavailable instead of inventing them", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText("Health score").nextElementSibling?.textContent).toBe("—");
+    expect(screen.getByText("Not measured by the backend")).toBeTruthy();
+    expect(screen.getByText("MTTR").nextElementSibling?.textContent).toBe("—");
+    // (A panel's title can share its name with the notice inside it: check that a notice says so.)
+    for (const what of [
+      "Resource utilization",
+      "Network throughput",
+      "Cluster health",
+      "Service health",
+    ]) {
+      const says = screen
+        .getAllByText(what)
+        .some((el) => /unavailable/.test(el.parentElement?.textContent ?? ""));
+      expect(says, what).toBe(true);
+    }
+  });
+
+  it("still shows the incident numbers when only the status call fails", async () => {
+    mocks.status.mockResolvedValue(fail("upstream", "down"));
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.queryByText(/Backend database/)).toBeNull();
+    expect(screen.getByText("Active incidents")).toBeTruthy();
+  });
+});
+
+describe("the infrastructure page", () => {
+  it("says the backend has no such data, asks it for nothing, and shows no cluster numbers", async () => {
+    backendUp();
+    const { container } = await show("infrastructure");
+    expect(await screen.findByText(/not provided by the IncidentGPT backend API yet/)).toBeTruthy();
+    expect(callsToBackend()).toBe(0);
+    expect(container.textContent).not.toMatch(/prod-eu-1|payments-api|ip-10-0/);
+  });
+});
+
+describe("when the live backend cannot be used, the page says so and never shows demo data", () => {
+  const DEMO_MARKERS = /INC-20\d\d|payments-api|prod-eu-1/;
+
+  it("not configured: names the settings to fix", async () => {
+    mocks.list.mockResolvedValue(fail("not_configured", "The IncidentGPT API is not configured"));
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Backend not connected")).toBeTruthy();
+    expect(container.textContent).toMatch(/INCIDENTGPT_API_URL/);
+    expect(container.textContent).not.toMatch(DEMO_MARKERS);
+    expect(screen.queryByText(/^demo data$/i)).toBeNull(); // no demo badge
+  });
+
+  it("unreachable: says the backend cannot be reached, with the way to start it", async () => {
+    mocks.list.mockResolvedValue(fail("unreachable", "Could not reach the IncidentGPT backend"));
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Backend not connected")).toBeTruthy();
+    expect(container.textContent).toMatch(/Could not reach the IncidentGPT backend/);
+    expect(container.textContent).toMatch(/host\.sh/);
+    expect(container.textContent).not.toMatch(DEMO_MARKERS);
+  });
+
+  it("a backend error: says so and that demo data is never substituted", async () => {
+    mocks.list.mockResolvedValue(
+      fail("upstream", "The IncidentGPT backend returned an error (HTTP 500)"),
+    );
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Couldn't load data")).toBeTruthy();
+    expect(container.textContent).toMatch(/HTTP 500/);
+    expect(container.textContent).toMatch(/Demo data is never substituted/);
+    expect(container.textContent).not.toMatch(DEMO_MARKERS);
+    expect(screen.queryByRole("button", { name: /demo data/i })).toBeNull();
+  });
+
+  it("a contract mismatch: tells you the two disagree", async () => {
+    mocks.list.mockResolvedValue(
+      fail(
+        "bad_response",
+        "The IncidentGPT backend's response did not match the expected contract",
+      ),
+    );
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Couldn't load data")).toBeTruthy();
+    expect(container.textContent).toMatch(/disagree about the API contract/);
+  });
+
+  it("a signed-in account that is not an operator: says so", async () => {
+    mocks.list.mockRejectedValue(
+      new Error("Forbidden: this account is not an authorized IncidentGPT operator"),
+    );
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Not an authorized operator")).toBeTruthy();
+    expect(container.textContent).toMatch(/INCIDENTGPT_OPERATOR_EMAILS/);
+    expect(container.textContent).not.toMatch(DEMO_MARKERS);
+  });
+
+  it("offers demo data only as an explicit button, and shows it only after that click", async () => {
+    mocks.list.mockResolvedValue(fail("unreachable", "Could not reach the IncidentGPT backend"));
+    await show("incidents");
+    const button = await screen.findByRole("button", { name: /preview layout with demo data/i });
+    expect(screen.queryByText(/INC-2041/)).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText(/INC-2041/)).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+  });
+});
+
+describe("explicit fixture mode", () => {
+  beforeEach(() => {
+    backendUp();
+    window.history.replaceState({}, "", "/incidents?fixtures=1");
+  });
+
+  it("shows the demo incidents, labelled as demo, and makes no backend request", async () => {
+    await show("incidents");
+    expect(await screen.findByText(/INC-2041/)).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+    expect(callsToBackend()).toBe(0);
+  });
+
+  it("gives its demo incidents the backend's states, not 'resolved'", async () => {
+    const { container } = await show("incidents");
+    await screen.findByText(/INC-2041/);
+    expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Past/).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+  });
+
+  it("does not show real incident data in demo mode", async () => {
+    const { container } = await show("incidents");
+    await screen.findByText(/INC-2041/);
+    await waitFor(() => expect(callsToBackend()).toBe(0));
+    expect(container.textContent).not.toContain(list.items[0]!.incident_id);
+  });
+});

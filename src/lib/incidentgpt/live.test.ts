@@ -18,31 +18,28 @@ describe.skipIf(!enabled)("the client against the real backend", () => {
 
   it("reaches the backend and its database", async () => {
     const status = await client.getStatus();
-    expect(status.source).toBe("live");
-    expect(status.data.service).toBe("incidentgpt-core");
-    expect(status.data.database).toBe("ok");
+    expect(status.service).toBe("incidentgpt-core");
+    expect(status.database).toBe("ok");
   });
 
   it("lists real incidents", async () => {
     const list = await client.listIncidents({ limit: 10 });
-    expect(list.source).toBe("live");
-    expect(list.data.items.length).toBeGreaterThan(0);
-    for (const item of list.data.items) {
+    expect(list.items.length).toBeGreaterThan(0);
+    for (const item of list.items) {
       expect(["active", "past"]).toContain(item.state);
     }
   });
 
   it("opens a real incident and its timeline", async () => {
     const list = await client.listIncidents({ limit: 10, dedupe: false });
-    const withEvidence = list.data.items.find((item) => item.top_category) ?? list.data.items[0]!;
+    const withEvidence = list.items.find((item) => item.top_category) ?? list.items[0]!;
     const detail = await client.getIncident(withEvidence.incident_id);
-    expect(detail.source).toBe("live");
-    expect(detail.data.summary.incident_id).toBe(withEvidence.incident_id);
-    expect(detail.data.narrative.headline.length).toBeGreaterThan(0);
-    expect(detail.data.diagnosis).toBeNull(); // the live pipeline runs no LLM
+    expect(detail.summary.incident_id).toBe(withEvidence.incident_id);
+    expect(detail.narrative.headline.length).toBeGreaterThan(0);
+    expect(detail.diagnosis).toBeNull(); // the live pipeline runs no LLM
 
     const events = await client.listIncidentEvents(withEvidence.incident_id);
-    expect(events.data.items.at(0)?.event_type).toBe("detected");
+    expect(events.items.at(0)?.event_type).toBe("detected");
   });
 
   it("is refused with a wrong token, and says so (no sample data)", async () => {

@@ -3,8 +3,8 @@
  *
  * Kept in a `.server.ts` module and loaded only from inside each server function's
  * handler body (see incidents.functions.ts): the build strips handler bodies from
- * the browser bundle, so nothing here -- the backend client, its token handling, the
- * recorded fixtures -- ever ships to the browser. A top-level import of this file
+ * the browser bundle, so nothing here -- the backend client and its token handling --
+ * ever ships to the browser. A top-level import of this file
  * from a `.functions.ts` file would defeat that, which is why the bundle check
  * (scripts/check-bundle.mjs) exists.
  */
@@ -17,20 +17,12 @@ import {
 import type { ApiResult } from "./schemas";
 
 type Client = ReturnType<typeof createIncidentGptClient>;
-type Outcome<T> = { source: "live" | "fixture"; data: T };
 
 /** Runs a backend call and returns a typed result. A failure stays a failure: sample data never replaces it. */
-export async function respond<T>(
-  call: (client: Client) => Promise<Outcome<T>>,
-): Promise<ApiResult<T>> {
+export async function respond<T>(call: (client: Client) => Promise<T>): Promise<ApiResult<T>> {
   try {
-    const outcome = await call(createIncidentGptClient());
-    return {
-      ok: true,
-      source: outcome.source,
-      fetchedAt: new Date().toISOString(),
-      data: outcome.data,
-    };
+    const data = await call(createIncidentGptClient());
+    return { ok: true, fetchedAt: new Date().toISOString(), data };
   } catch (error) {
     if (error instanceof IncidentGptError) {
       return {
@@ -45,6 +37,8 @@ export async function respond<T>(
     };
   }
 }
+
+export const getStatus = () => respond((client) => client.getStatus());
 
 export const listIncidents = (options: Omit<ListOptions, "actor">, actor: string) =>
   respond((client) => client.listIncidents({ ...options, actor }));

@@ -7,24 +7,20 @@
  * to this app's own server functions, never to the backend and never with the token.
  *
  * Behaviour that is deliberate:
- * - A failed live request is a failure. It is NEVER answered with sample data.
- * - Recorded fixtures are served only when INCIDENTGPT_API_MODE=fixture is set
- *   explicitly (for the hosted Lovable preview, which cannot reach a local
- *   backend), and every result says `source: "fixture"` so the UI can label it.
- * - Fail-closed configuration: no URL/token, a non-http(s) URL, or an unrecognised
- *   mode is "not_configured", not a guess.
+ * - A failed request is a failure. It is NEVER answered with sample data. There is
+ *   no fixture path on the server at all: demo data is a browser-side, explicitly
+ *   enabled mode (VITE_INCIDENTGPT_FIXTURES, see data-mode.tsx) that makes no
+ *   backend request in the first place.
+ * - Fail-closed configuration: no URL/token, a non-http(s) URL, or a leftover
+ *   INCIDENTGPT_API_MODE (the retired server-side fixture switch) is
+ *   "not_configured", not a guess.
  * - Redirects are not followed: a 3xx means we reached the wrong thing (for
  *   example the backend's login page), not data.
  * - The token is never placed in an error message.
  */
 import type { z } from "zod";
-import detailFixture from "./fixtures/incident-detail.json";
-import eventsFixture from "./fixtures/incident-events.json";
-import listFixture from "./fixtures/incidents.json";
-import statusFixture from "./fixtures/status.json";
 import {
   type ApiFailureKind,
-  type DataSource,
   type IncidentDetail,
   type IncidentEventList,
   type IncidentList,
@@ -51,7 +47,6 @@ export class IncidentGptError extends Error {
 type Env = Record<string, string | undefined>;
 type FetchLike = typeof globalThis.fetch;
 
-export type Result<T> = { source: DataSource; data: T };
 export type ListOptions = {
   limit?: number;
   state?: "active" | "past" | "all";
@@ -63,17 +58,18 @@ export type EventOptions = { after?: number; limit?: number; actor?: string };
 const DEFAULT_TIMEOUT_MS = 8000;
 const MAX_ACTOR_LENGTH = 200;
 
-function resolveMode(env: Env): DataSource {
-  const raw = (env.INCIDENTGPT_API_MODE ?? "").trim().toLowerCase();
-  if (raw === "" || raw === "live") return "live";
-  if (raw === "fixture") return "fixture";
-  throw new IncidentGptError(
-    "not_configured",
-    `Unrecognised INCIDENTGPT_API_MODE ${JSON.stringify(raw.slice(0, 20))} (use "live" or "fixture")`,
-  );
+/** The server-side fixture switch is retired; a leftover value must not be silently ignored. */
+function rejectRetiredMode(env: Env): void {
+  if ((env.INCIDENTGPT_API_MODE ?? "").trim() !== "") {
+    throw new IncidentGptError(
+      "not_configured",
+      "INCIDENTGPT_API_MODE is no longer supported. Unset it; demo data is enabled in the browser with VITE_INCIDENTGPT_FIXTURES (see AGENTS.md)",
+    );
+  }
 }
 
 function resolveLive(env: Env): { baseUrl: string; token: string } {
+  rejectRetiredMode(env);
   const rawUrl = (env.INCIDENTGPT_API_URL ?? "").trim();
   const token = (env.INCIDENTGPT_API_TOKEN ?? "").trim();
   if (!rawUrl || !token) {
@@ -205,86 +201,45 @@ export function createIncidentGptClient(
     return parsed.data;
   }
 
-  /** Runs `fromLive` against the backend, or `fromFixture` if fixtures were explicitly enabled. */
-  async function dispatch<T>(
-    fromLive: (config: { baseUrl: string; token: string }) => Promise<T>,
-    fromFixture: () => T,
-  ): Promise<Result<T>> {
-    if (resolveMode(env) === "fixture") return { source: "fixture", data: fromFixture() };
-    return { source: "live", data: await fromLive(resolveLive(env)) };
-  }
-
-  const fixtureIncidentId = detailFixture.summary.incident_id;
-  const notRecorded = () =>
-    new IncidentGptError("not_found", "Not found (this sample data has no such incident)");
-
   return {
-    getStatus(): Promise<Result<ServiceStatus>> {
-      return dispatch(
-        (config) => live(config, "/api/v1/status", serviceStatusSchema),
-        () => serviceStatusSchema.parse(statusFixture),
-      );
+    async getStatus(): Promise<ServiceStatus> {
+      return live(resolveLive(env), "/api/v1/status", serviceStatusSchema);
     },
 
-    listIncidents(opts: ListOptions = {}): Promise<Result<IncidentList>> {
+    async listIncidents(opts: ListOptions = {}): Promise<IncidentList> {
       const limit = Math.min(200, Math.max(1, Math.trunc(opts.limit ?? 50)));
       const state = opts.state ?? "all";
       const dedupe = opts.dedupe ?? true;
-      return dispatch(
-        (config) =>
-          live(
-            config,
-            `/api/v1/incidents?limit=${limit}&state=${state}&dedupe=${dedupe}`,
-            incidentListSchema,
-            opts.actor,
-          ),
-        () => {
-          const recorded = incidentListSchema.parse(listFixture);
-          const items = recorded.items
-            .filter((i) => state === "all" || i.state === state)
-            .slice(0, limit);
-          return { ...recorded, items };
-        },
+      return live(
+        resolveLive(env),
+        `/api/v1/incidents?limit=${limit}&state=${state}&dedupe=${dedupe}`,
+        incidentListSchema,
+        opts.actor,
       );
     },
 
-    async getIncident(
-      incidentId: string,
-      opts: { actor?: string } = {},
-    ): Promise<Result<IncidentDetail>> {
+    async getIncident(incidentId: string, opts: { actor?: string } = {}): Promise<IncidentDetail> {
       requireUuid(incidentId);
-      return dispatch(
-        (config) =>
-          live(config, `/api/v1/incidents/${incidentId}`, incidentDetailSchema, opts.actor),
-        () => {
-          // Only the incident that was actually recorded: never invent another.
-          if (incidentId.toLowerCase() !== fixtureIncidentId) throw notRecorded();
-          return incidentDetailSchema.parse(detailFixture);
-        },
+      return live(
+        resolveLive(env),
+        `/api/v1/incidents/${incidentId}`,
+        incidentDetailSchema,
+        opts.actor,
       );
     },
 
     async listIncidentEvents(
       incidentId: string,
       opts: EventOptions = {},
-    ): Promise<Result<IncidentEventList>> {
+    ): Promise<IncidentEventList> {
       requireUuid(incidentId);
       const after = Math.max(0, Math.trunc(opts.after ?? 0));
       const limit = Math.min(500, Math.max(1, Math.trunc(opts.limit ?? 200)));
-      return dispatch(
-        (config) =>
-          live(
-            config,
-            `/api/v1/incidents/${incidentId}/events?after=${after}&limit=${limit}`,
-            incidentEventListSchema,
-            opts.actor,
-          ),
-        () => {
-          if (incidentId.toLowerCase() !== fixtureIncidentId) throw notRecorded();
-          const recorded = incidentEventListSchema.parse(eventsFixture);
-          const items = recorded.items.filter((e) => e.event_id > after).slice(0, limit);
-          return { ...recorded, items, next_after: items.at(-1)?.event_id ?? after };
-        },
+      return live(
+        resolveLive(env),
+        `/api/v1/incidents/${incidentId}/events?after=${after}&limit=${limit}`,
+        incidentEventListSchema,
+        opts.actor,
       );
     },
   };
