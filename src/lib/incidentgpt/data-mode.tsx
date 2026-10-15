@@ -94,7 +94,11 @@ function classifyThrown(error: unknown): ViewState<never> {
   const message = error instanceof Error ? error.message : "The request failed";
   if (/^Forbidden/i.test(message)) return { status: "forbidden", message };
   if (/^Unauthorized/i.test(message)) {
-    return { status: "error", kind: "request_failed", message: "Your session has expired. Sign in again." };
+    return {
+      status: "error",
+      kind: "request_failed",
+      message: "Your session has expired. Sign in again.",
+    };
   }
   return { status: "error", kind: "request_failed", message };
 }

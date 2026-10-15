@@ -25,8 +25,16 @@ export type Severity = "sev1" | "sev2" | "sev3" | "sev4";
 export type IncidentState = "active" | "past";
 export type Health = "healthy" | "degraded" | "down" | "unknown";
 
-export interface MetricPoint { t: string; v: number }
-export interface MetricSeries { key: string; label: string; unit: "%" | "MB/s" | "req/s" | "ms" | string; points: MetricPoint[] }
+export interface MetricPoint {
+  t: string;
+  v: number;
+}
+export interface MetricSeries {
+  key: string;
+  label: string;
+  unit: "%" | "MB/s" | "req/s" | "ms" | string;
+  points: MetricPoint[];
+}
 
 export interface IncidentSummary {
   id: string;
@@ -84,13 +92,34 @@ export interface Hypothesis {
   evidenceIds: string[];
 }
 
-export interface PipelineStage { id: string; label: string; status: "done" | "running" | "pending" | "failed"; durationMs?: number | null }
+export interface PipelineStage {
+  id: string;
+  label: string;
+  status: "done" | "running" | "pending" | "failed";
+  durationMs?: number | null;
+}
 
-export interface TopologyNode { id: string; label: string; kind: "ingress" | "service" | "database" | "queue" | "external"; health: Health }
-export interface TopologyEdge { from: string; to: string; degraded?: boolean }
-export interface TopologyGraph { nodes: TopologyNode[]; edges: TopologyEdge[] }
+export interface TopologyNode {
+  id: string;
+  label: string;
+  kind: "ingress" | "service" | "database" | "queue" | "external";
+  health: Health;
+}
+export interface TopologyEdge {
+  from: string;
+  to: string;
+  degraded?: boolean;
+}
+export interface TopologyGraph {
+  nodes: TopologyNode[];
+  edges: TopologyEdge[];
+}
 
-export interface PolicyVerdict { allowed: boolean; reasons: string[]; blastRadius: "pod" | "deployment" | "namespace" }
+export interface PolicyVerdict {
+  allowed: boolean;
+  reasons: string[];
+  blastRadius: "pod" | "deployment" | "namespace";
+}
 export interface RemediationProposal {
   id: string;
   action: "restart_pod" | "rollback_deployment" | "scale_replicas";
@@ -142,9 +171,33 @@ export interface IncidentDetail extends IncidentSummary {
   remediations: RemediationProposal[] | null;
 }
 
-export interface ServiceHealth { name: string; namespace: string; health: Health; errorRate: number; p95Ms: number; rps: number }
-export interface NodeHealth { name: string; cluster: string; health: Health; cpu: number; memory: number; pods: number; podCapacity: number; kubelet: string }
-export interface ClusterHealth { name: string; region: string; health: Health; nodes: number; nodesReady: number; pods: number; version: string }
+export interface ServiceHealth {
+  name: string;
+  namespace: string;
+  health: Health;
+  errorRate: number;
+  p95Ms: number;
+  rps: number;
+}
+export interface NodeHealth {
+  name: string;
+  cluster: string;
+  health: Health;
+  cpu: number;
+  memory: number;
+  pods: number;
+  podCapacity: number;
+  kubelet: string;
+}
+export interface ClusterHealth {
+  name: string;
+  region: string;
+  health: Health;
+  nodes: number;
+  nodesReady: number;
+  pods: number;
+  version: string;
+}
 
 export interface OverviewSnapshot {
   /** Not measured by the backend: `null` in live data. */

@@ -21,7 +21,9 @@ const HINTS: Record<string, string> = {
 function DemoPreview() {
   return (
     <div className="flex justify-center">
-      <Button variant="outline" size="sm" onClick={() => setFixtureMode(true)}>Preview layout with demo data</Button>
+      <Button variant="outline" size="sm" onClick={() => setFixtureMode(true)}>
+        Preview layout with demo data
+      </Button>
     </div>
   );
 }
@@ -31,7 +33,13 @@ function DemoPreview() {
  * every other state says what is wrong and never shows data in its place. The demo
  * preview is an explicit button, never an automatic fallback.
  */
-export function ViewGate<T>({ view, children }: { view: ViewState<T>; children: (data: T) => ReactNode }) {
+export function ViewGate<T>({
+  view,
+  children,
+}: {
+  view: ViewState<T>;
+  children: (data: T) => ReactNode;
+}) {
   switch (view.status) {
     case "live":
     case "fixture":
@@ -41,23 +49,52 @@ export function ViewGate<T>({ view, children }: { view: ViewState<T>; children: 
     case "not_found":
       return <DataState kind="not_found" />;
     case "forbidden":
-      return <DataState kind="forbidden" body={<>{view.message}. Ask for your email to be added to <code className="font-mono">INCIDENTGPT_OPERATOR_EMAILS</code> on the server.</>} />;
+      return (
+        <DataState
+          kind="forbidden"
+          body={
+            <>
+              {view.message}. Ask for your email to be added to{" "}
+              <code className="font-mono">INCIDENTGPT_OPERATOR_EMAILS</code> on the server.
+            </>
+          }
+        />
+      );
     case "unavailable":
       return (
         <div className="space-y-3">
-          <DataState kind="unavailable" body={`${view.what} is not provided by the IncidentGPT backend API yet. Nothing is estimated or simulated here.`} />
+          <DataState
+            kind="unavailable"
+            body={`${view.what} is not provided by the IncidentGPT backend API yet. Nothing is estimated or simulated here.`}
+          />
           <DemoPreview />
         </div>
       );
     case "disconnected":
       return (
         <div className="space-y-3">
-          <DataState kind="disconnected" body={<>{view.message}. {HINTS[view.kind]}</>} />
+          <DataState
+            kind="disconnected"
+            body={
+              <>
+                {view.message}. {HINTS[view.kind]}
+              </>
+            }
+          />
           <DemoPreview />
         </div>
       );
     case "error":
-      return <DataState kind="error" body={<>{view.message}. {HINTS[view.kind]} Demo data is never substituted.</>} />;
+      return (
+        <DataState
+          kind="error"
+          body={
+            <>
+              {view.message}. {HINTS[view.kind]} Demo data is never substituted.
+            </>
+          }
+        />
+      );
   }
 }
 
