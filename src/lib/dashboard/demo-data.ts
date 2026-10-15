@@ -21,7 +21,7 @@ function resource(base: number, spikeNode: number): TelemetrySnapshot["cpu"] {
     byNode.push(row);
     cluster.push({ t: ts(i), cluster: Math.round((NODES.reduce((s, n) => s + Number(row[n]), 0) / 3) * 10) / 10 });
   }
-  return { cluster, byNode, nodes: NODES, pressure: spikeNode >= 0 ? [NODES[spikeNode]] : [] };
+  return { cluster, byNode, nodes: NODES, pressure: spikeNode >= 0 ? [NODES[spikeNode] ?? ""] : [] };
 }
 
 export const DEMO_TELEMETRY: TelemetrySnapshot = {
