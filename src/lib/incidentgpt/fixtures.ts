@@ -3,9 +3,10 @@
  * explicitly enabled, and always labeled "Demo data" in the interface.
  */
 import type {
-  ClusterHealth, IncidentDetail, IncidentSummary, InfrastructureSnapshot,
-  MetricSeries, NodeHealth, OverviewSnapshot, ServiceHealth, TopologyGraph,
+  ActivityEvent, DashboardSnapshot, IncidentDetail, IncidentSummary, MetricSeries,
+  TelemetrySnapshot, TopologyGraph,
 } from "./contracts";
+import { DEMO_TELEMETRY } from "./demo-telemetry";
 
 const BASE = Date.parse("2026-10-15T14:00:00Z");
 const iso = (minAgo: number) => new Date(BASE - minAgo * 60000).toISOString();
@@ -19,32 +20,6 @@ function series(key: string, label: string, unit: string, base: number, amp: num
     }),
   };
 }
-
-const clusters: ClusterHealth[] = [
-  { name: "prod-eu-1", region: "eu-west-1", health: "degraded", nodes: 12, nodesReady: 11, pods: 284, version: "v1.30.4" },
-  { name: "prod-us-1", region: "us-east-1", health: "healthy", nodes: 16, nodesReady: 16, pods: 371, version: "v1.30.4" },
-  { name: "staging", region: "eu-west-1", health: "healthy", nodes: 4, nodesReady: 4, pods: 96, version: "v1.31.1" },
-];
-
-const services: ServiceHealth[] = [
-  { name: "payments-api", namespace: "payments", health: "down", errorRate: 34.2, p95Ms: 4810, rps: 212 },
-  { name: "checkout-web", namespace: "shop", health: "degraded", errorRate: 8.7, p95Ms: 1320, rps: 540 },
-  { name: "postgres-payments", namespace: "payments", health: "degraded", errorRate: 2.1, p95Ms: 240, rps: 880 },
-  { name: "catalog-api", namespace: "shop", health: "healthy", errorRate: 0.2, p95Ms: 88, rps: 1310 },
-  { name: "auth-service", namespace: "identity", health: "healthy", errorRate: 0.1, p95Ms: 42, rps: 760 },
-  { name: "notifications", namespace: "platform", health: "healthy", errorRate: 0.4, p95Ms: 120, rps: 95 },
-];
-
-const nodes: NodeHealth[] = Array.from({ length: 8 }, (_, i) => ({
-  name: `ip-10-0-${12 + i}-${40 + i * 3}`,
-  cluster: i < 5 ? "prod-eu-1" : "prod-us-1",
-  health: i === 2 ? "down" : i === 1 ? "degraded" : "healthy",
-  cpu: [41, 88, 0, 37, 52, 29, 44, 61][i] ?? 0,
-  memory: [58, 93, 0, 49, 66, 41, 55, 70][i] ?? 0,
-  pods: [27, 31, 0, 22, 25, 19, 24, 28][i] ?? 0,
-  podCapacity: 32,
-  kubelet: "v1.30.4",
-}));
 
 const topology: TopologyGraph = {
   nodes: [
@@ -123,20 +98,23 @@ const detail: IncidentDetail = {
   ],
 };
 
+/** The demo incident's recorded events, as the dashboard's activity feed shows them. */
+const activity: ActivityEvent[] = [
+  { id: "a1", type: "detected", at: iso(38), incidentId: "INC-2041", label: "Incident detected", detail: "OOMKilled · namespace payments" },
+  { id: "a2", type: "context_built", at: iso(37), incidentId: "INC-2041", label: "Context built (tick 1)" },
+  { id: "a3", type: "correlated", at: iso(36), incidentId: "INC-2041", label: "Correlated (tick 1)", detail: "candidate · Memory exhaustion · score 0.66" },
+  { id: "a4", type: "correlated", at: iso(33), incidentId: "INC-2041", label: "Correlated (tick 2)", detail: "candidate · Memory exhaustion · score 0.86" },
+];
+
 export const fixtures = {
-  overview: (): OverviewSnapshot => ({
-    healthScore: 72,
-    activeIncidents: 3,
-    pastIncidents: 3,
+  overview: (): DashboardSnapshot => ({
+    activeIncidents: incidents.filter((i) => i.state === "active").length,
+    pastIncidents: incidents.filter((i) => i.state === "past").length,
     activeWindowMinutes: 30,
-    database: null,
-    mttrMinutes: 61,
-    cpu: series("cpu", "CPU", "%", 46, 8, 36, 22),
-    memory: series("mem", "Memory", "%", 58, 5, 36, 28),
-    networkIn: series("in", "Ingress", "MB/s", 120, 25),
-    networkOut: series("out", "Egress", "MB/s", 84, 18),
-    clusters, services,
     recentIncidents: incidents.slice(0, 5),
+    activity,
+    telemetry: DEMO_TELEMETRY,
+    database: null,
   }),
   incidents: () => incidents,
   incident: (id: string): IncidentDetail | undefined => {
@@ -144,5 +122,5 @@ export const fixtures = {
     const s = incidents.find((i) => i.id === id);
     return s ? { ...detail, ...s, aiExplanation: null } : undefined;
   },
-  infrastructure: (): InfrastructureSnapshot => ({ clusters, nodes, services, topology }),
+  infrastructure: (): TelemetrySnapshot => DEMO_TELEMETRY,
 };

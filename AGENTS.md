@@ -90,3 +90,16 @@ INCIDENTGPT_LIVE_TEST=1 node --env-file=.env.local node_modules/vitest/vitest.mj
 
 The hosted Lovable preview cannot reach a backend on `localhost`; there, use fixture mode (`?fixtures=1`
 or `VITE_INCIDENTGPT_FIXTURES=true`) and the pages say "Demo data".
+
+## Operations dashboard (Lovable, presentational)
+
+- `/dashboard` and `/infrastructure` use Lovable's panel components (`src/components/dashboard/*`) and the
+  shared `Panel`/`Unavailable`/`StatusBadge` primitives, and get their data from the same `useViewData`
+  integration as the incident pages (`useDashboardView`, `useInfrastructureView` in `source.ts`). They render
+  the view models in `src/lib/incidentgpt/contracts.ts`; Lovable should change presentation, not data access.
+- The backend provides incidents, their events and its own status, and nothing else. CPU, memory, network,
+  Kubernetes health, cluster topology and the system status therefore show "unavailable" / "unknown" in live
+  mode; the system status is never "healthy" or "degraded" without telemetry. Do not add estimates.
+- Demo data (`src/lib/incidentgpt/demo-telemetry.ts` via `fixtures.ts`) appears only in the one fixture mode
+  described above, under the layout's persistent "DEMO DATA" banner. There is no `?demo=1` switch; a guard test
+  fails if one comes back.

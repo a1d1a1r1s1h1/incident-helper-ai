@@ -8,7 +8,8 @@ import {
   toIncidentDetail,
   toIncidentSummaries,
   toIncidentSummary,
-  toOverview,
+  toActivity,
+  toDashboard,
   toPipeline,
   toTimeline,
 } from "./mappers";
@@ -270,29 +271,52 @@ describe("the timeline", () => {
   });
 });
 
-describe("the overview", () => {
-  const overview = toOverview(list, status);
+describe("the activity feed", () => {
+  const feed = toActivity(detail.summary.incident_id, events);
 
-  it("reports the backend's own counts and window", () => {
-    expect(overview.activeIncidents).toBe(list.counts.active);
-    expect(overview.pastIncidents).toBe(list.counts.past);
-    expect(overview.activeWindowMinutes).toBe(list.active_window_minutes);
-    expect(overview.database).toBe("ok");
-    expect(overview.recentIncidents.length).toBeLessThanOrEqual(5);
+  it("is the incident's own recorded events, in the order recorded, tied to that incident", () => {
+    expect(feed).toHaveLength(events.items.length);
+    expect(feed.every((e) => e.incidentId === detail.summary.incident_id)).toBe(true);
+    expect(feed.map((e) => e.type)).toEqual(events.items.map((e) => e.event_type));
+    expect(feed.map((e) => e.at)).toEqual(events.items.map((e) => e.occurred_at));
   });
 
-  it("does not make up health, MTTR, metrics, clusters or services", () => {
-    expect(overview.healthScore).toBeNull();
-    expect(overview.mttrMinutes).toBeNull();
-    expect(overview.cpu).toBeNull();
-    expect(overview.memory).toBeNull();
-    expect(overview.networkIn).toBeNull();
-    expect(overview.networkOut).toBeNull();
-    expect(overview.clusters).toBeNull();
-    expect(overview.services).toBeNull();
+  it("labels each event from its real payload, the same way the investigation timeline does", () => {
+    expect(feed[0]).toMatchObject({
+      label: "Incident detected",
+      detail: "OOMKilled · namespace demo",
+    });
+    expect(feed.find((e) => e.type === "correlated")!.detail).toMatch(
+      /candidate · Memory exhaustion · score 0\.\d\d/,
+    );
+    // ids are unique even across incidents, so two incidents' feeds can never collide
+    expect(new Set(feed.map((e) => e.id)).size).toBe(feed.length);
+    expect(feed[0]!.id.startsWith(detail.summary.incident_id)).toBe(true);
+  });
+});
+
+describe("the dashboard", () => {
+  const dashboard = toDashboard(list, status, null);
+
+  it("reports the backend's own counts, window and database state", () => {
+    expect(dashboard.activeIncidents).toBe(list.counts.active);
+    expect(dashboard.pastIncidents).toBe(list.counts.past);
+    expect(dashboard.activeWindowMinutes).toBe(list.active_window_minutes);
+    expect(dashboard.database).toBe("ok");
+    expect(dashboard.recentIncidents.length).toBeLessThanOrEqual(5);
+  });
+
+  it("does not make up telemetry: there is no cluster, node, service, resource or topology data", () => {
+    expect(dashboard.telemetry).toBeNull();
+  });
+
+  it("carries the activity it is given, and none when there is none", () => {
+    expect(dashboard.activity).toBeNull();
+    const feed = toActivity(detail.summary.incident_id, events);
+    expect(toDashboard(list, status, feed).activity).toBe(feed);
   });
 
   it("does not claim a database state it was not told", () => {
-    expect(toOverview(list, null).database).toBeNull();
+    expect(toDashboard(list, null, null).database).toBeNull();
   });
 });

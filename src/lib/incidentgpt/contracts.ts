@@ -171,59 +171,82 @@ export interface IncidentDetail extends IncidentSummary {
   remediations: RemediationProposal[] | null;
 }
 
-export interface ServiceHealth {
+/* ------------------------------------------------------------------------------------
+ * Operations dashboard and infrastructure (Lovable's design).
+ *
+ * The IncidentGPT backend provides NONE of the cluster / node / service / resource /
+ * network / topology data these views show, so in live data `telemetry` is `null` and
+ * every panel says "unavailable". Only explicit demo fixtures (fixture mode) populate it.
+ * ---------------------------------------------------------------------------------- */
+
+export type HealthStatus = "healthy" | "degraded" | "critical" | "unknown";
+
+/** One point in a time series. `t` is an ISO-8601 UTC timestamp. */
+export type SeriesPoint = { t: string } & Record<string, number | string>;
+
+export type ResourceSeries = {
+  /** Cluster-wide utilisation, percent 0-100, keyed by `cluster`. */
+  cluster: SeriesPoint[];
+  /** Per-node utilisation, percent 0-100, keys = node names. */
+  byNode: SeriesPoint[];
+  nodes: string[];
+  /** Nodes currently reporting pressure (MemoryPressure / CPU throttling). */
+  pressure: string[];
+};
+
+export type NetworkSeries = {
+  /** rx/tx in MB/s, errors in errors/s. */
+  points: { t: string; rx: number; tx: number; errors: number }[];
+};
+
+export type KubeHealth = {
+  pods: { running: number; pending: number; failed: number; restarting: number };
+  nodes: { ready: number; notReady: number };
+  deployments: { available: number; degraded: number };
+  services: { healthy: number; unhealthy: number };
+};
+
+export type InfraTopologyNode = {
+  id: string;
+  kind: "cluster" | "node" | "service";
   name: string;
-  namespace: string;
-  health: Health;
-  errorRate: number;
-  p95Ms: number;
-  rps: number;
-}
-export interface NodeHealth {
-  name: string;
-  cluster: string;
-  health: Health;
-  cpu: number;
-  memory: number;
-  pods: number;
-  podCapacity: number;
-  kubelet: string;
-}
-export interface ClusterHealth {
-  name: string;
-  region: string;
-  health: Health;
-  nodes: number;
-  nodesReady: number;
-  pods: number;
-  version: string;
+  status: HealthStatus;
+};
+/** Relationships exactly as supplied by the data source. The UI never infers edges. */
+export type InfraTopologyEdge = { from: string; to: string };
+
+export type TelemetrySnapshot = {
+  asOf: string;
+  clusters: { name: string; available: boolean }[];
+  cpu: ResourceSeries;
+  memory: ResourceSeries;
+  network: NetworkSeries;
+  kube: KubeHealth;
+  topology: { nodes: InfraTopologyNode[]; edges: InfraTopologyEdge[] };
+};
+
+/** One entry of the pipeline activity feed: a recorded event of a real incident. */
+export interface ActivityEvent {
+  id: string;
+  /** The backend's event type (e.g. "detected", "correlated"). */
+  type: string;
+  at: string;
+  incidentId: string;
+  label: string;
+  detail?: string;
 }
 
-export interface OverviewSnapshot {
-  /** Not measured by the backend: `null` in live data. */
-  healthScore: number | null;
+export interface DashboardSnapshot {
   activeIncidents: number;
   /** Incidents that are no longer recent. This is NOT a count of fixed incidents. */
   pastIncidents: number;
   /** How recent "active" means, in minutes (the backend's window). */
   activeWindowMinutes: number | null;
-  /** Not measured by the backend: `null` in live data. */
-  mttrMinutes: number | null;
-  /** Not provided by the backend: `null` in live data. */
-  cpu: MetricSeries | null;
-  memory: MetricSeries | null;
-  networkIn: MetricSeries | null;
-  networkOut: MetricSeries | null;
-  clusters: ClusterHealth[] | null;
-  services: ServiceHealth[] | null;
   recentIncidents: IncidentSummary[];
+  /** The most recent active incident's own recorded events; `null` when there is none or it could not be loaded. */
+  activity: ActivityEvent[] | null;
+  /** Not provided by the backend: `null` in live data. */
+  telemetry: TelemetrySnapshot | null;
   /** Whether the backend's database answered, from /api/v1/status. */
   database: "ok" | "unavailable" | null;
-}
-
-export interface InfrastructureSnapshot {
-  clusters: ClusterHealth[];
-  nodes: NodeHealth[];
-  services: ServiceHealth[];
-  topology: TopologyGraph;
 }

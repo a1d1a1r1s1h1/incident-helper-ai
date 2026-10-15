@@ -8,8 +8,8 @@ export function Panel({ title, action, children, className, demo }: { title?: st
   return (
     <section className={cn("rounded-lg border bg-card", className)}>
       {title && (
-        <header className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
-          <h2 className="flex items-center gap-2 text-sm font-medium">{title}{demo && <DemoBadge />}</h2>
+        <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+          <h2 className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">{title}{demo && <DemoBadge />}</h2>
           {action}
         </header>
       )}
@@ -101,9 +101,9 @@ export function DataState({ kind, title, body }: { kind: "disconnected" | "empty
 /** Something the backend does not provide: said plainly, in place of a number or chart that would be invented. */
 export function Unavailable({ what, note }: { what: string; note?: string }) {
   return (
-    <div className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-      <span className="font-medium text-foreground">{what}</span> unavailable
-      <div className="mt-0.5">{note ?? "The backend API does not provide this yet."}</div>
+    <div className="flex min-h-32 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border px-4 py-6 text-center">
+      <p className="text-sm"><span className="font-medium text-foreground">{what}</span> <span className="text-muted-foreground">unavailable</span></p>
+      <p className="max-w-sm text-xs text-muted-foreground">{note ?? "The IncidentGPT backend does not provide this data yet."}</p>
     </div>
   );
 }

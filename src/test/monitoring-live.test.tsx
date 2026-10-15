@@ -120,19 +120,27 @@ describe.skipIf(!enabled)("Lovable's pages rendering the live FastAPI backend", 
     );
   });
 
-  it("the overview shows the backend's own counts", async () => {
+  it("the dashboard shows the backend's own counts, status and latest active incident's events", async () => {
     const oracle = await api.listIncidents({ limit: 200, state: "all", dedupe: true });
-    await show("@/routes/_authenticated/dashboard");
+    const { container } = await show("@/routes/_authenticated/dashboard");
     await screen.findByText(/live · updated/i, {}, { timeout: 15_000 });
     expect(screen.getByText("Active incidents").nextElementSibling?.textContent).toBe(
       String(oracle.counts.active),
     );
-    expect(screen.getByText("Past incidents").nextElementSibling?.textContent).toBe(
-      String(oracle.counts.past),
-    );
-    expect(screen.getByText("ok")).toBeTruthy(); // the backend's database
+    expect(screen.getByText(new RegExp(`^${oracle.counts.past} past`))).toBeTruthy();
+    expect(screen.getByText(/db ok/)).toBeTruthy(); // the backend's database
+    // No telemetry from the backend: the status is unknown, never invented.
+    expect(screen.getByText("System").nextElementSibling?.textContent).toBe("Unknown");
+    expect(container.textContent).not.toMatch(/resolved|mitigated|demo data/i);
+    const latestActive = oracle.items.find((item) => item.state === "active");
+    if (latestActive) {
+      const events = await api.listIncidentEvents(latestActive.incident_id);
+      expect(await screen.findByText("Incident detected", {}, { timeout: 15_000 })).toBeTruthy();
+      expect(events.items.at(0)?.event_type).toBe("detected");
+    }
     console.log(
-      `[live] overview rendered counts active=${oracle.counts.active} past=${oracle.counts.past}`,
+      `[live] dashboard rendered counts active=${oracle.counts.active} past=${oracle.counts.past}` +
+        `${latestActive ? ` and the activity of ${latestActive.incident_id}` : ""}`,
     );
   });
 });

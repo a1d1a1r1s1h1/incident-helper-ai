@@ -9,7 +9,12 @@
  * Supabase session and the operator allowlist on the server.
  */
 import { useServerFn } from "@tanstack/react-start";
-import type { IncidentDetail, IncidentSummary, OverviewSnapshot } from "./contracts";
+import type {
+  ActivityEvent,
+  DashboardSnapshot,
+  IncidentDetail,
+  IncidentSummary,
+} from "./contracts";
 import { useViewData, type ViewState } from "./data-mode";
 import { fixtures } from "./fixtures";
 import {
@@ -18,7 +23,7 @@ import {
   listIncidentEventsFn,
   listIncidentsFn,
 } from "./incidents.functions";
-import { toIncidentDetail, toIncidentSummaries, toOverview } from "./mappers";
+import { toActivity, toDashboard, toIncidentDetail, toIncidentSummaries } from "./mappers";
 import { UUID_PATTERN, type ApiResult, type ServiceStatus } from "./schemas";
 
 /**
@@ -72,21 +77,32 @@ export function useIncidentView(id: string): ViewState<IncidentDetail> {
   });
 }
 
-export function useOverviewView(): ViewState<OverviewSnapshot> {
+export function useDashboardView(): ViewState<DashboardSnapshot> {
   const list = useServerFn(listIncidentsFn);
   const getStatus = useServerFn(getStatusFn);
+  const getEvents = useServerFn(listIncidentEventsFn);
   return useViewData({
-    key: ["overview"],
-    live: async (): Promise<ApiResult<OverviewSnapshot>> => {
+    key: ["dashboard"],
+    live: async (): Promise<ApiResult<DashboardSnapshot>> => {
       const [incidents, status] = await Promise.all([
         list({ data: { state: "all", limit: INCIDENT_LIST_LIMIT } }),
         getStatus(),
       ]);
       if (!incidents.ok) return incidents;
+      // The activity feed is the most recent active incident's own recorded events (the list
+      // is newest first). It supports the dashboard: if it fails, the rest still shows.
+      const latestActive = incidents.data.items.find((item) => item.state === "active");
+      let activity: ActivityEvent[] | null = null;
+      if (latestActive) {
+        const events = await getEvents({
+          data: { incidentId: latestActive.incident_id, after: 0 },
+        });
+        if (events.ok) activity = toActivity(latestActive.incident_id, events.data);
+      }
       return {
         ok: true,
         fetchedAt: incidents.fetchedAt,
-        data: toOverview(incidents.data, status.ok ? status.data : null),
+        data: toDashboard(incidents.data, status.ok ? status.data : null, activity),
       };
     },
     fixture: fixtures.overview,

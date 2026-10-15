@@ -25,6 +25,13 @@ import {
 // (so a page can render on its own) and the server-function transport (so no Supabase
 // session or network is needed). Everything between -- useViewData, source.ts, the
 // mapper, the view gate, the components -- is the real code.
+// recharts' ResponsiveContainer needs ResizeObserver, which jsdom does not have.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -288,41 +295,98 @@ describe("one incident, with real backend data", () => {
   });
 });
 
-describe("the overview, with real backend data", () => {
+describe("the dashboard, with real backend data", () => {
   beforeEach(backendUp);
+  const latestActive = list.items.find((i) => i.state === "active")!;
+  const cell = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
 
-  it("reports the backend's own counts and the database state", async () => {
+  it("reports the backend's own counts, window and database state", async () => {
     await show("dashboard");
     await screen.findByText(/live · updated/i);
-    expect(screen.getByText("Active incidents").nextElementSibling?.textContent).toBe(
-      String(list.counts.active),
-    );
-    expect(screen.getByText("Past incidents").nextElementSibling?.textContent).toBe(
-      String(list.counts.past),
-    );
-    expect(screen.getByText(`Seen in the last ${list.active_window_minutes} min`)).toBeTruthy();
-    expect(screen.getByText("ok")).toBeTruthy(); // backend database
+    expect(cell("Active incidents")).toBe(String(list.counts.active));
+    expect(
+      screen.getByText(
+        `${list.counts.past} past · active = last ${list.active_window_minutes} min`,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Connected")).toBeTruthy();
+    expect(screen.getByText(/db ok/)).toBeTruthy();
   });
 
-  it("does not claim past incidents were fixed, and has no 'resolved' count", async () => {
+  it("never claims the system is healthy (or degraded): with no telemetry its status is unknown", async () => {
     const { container } = await show("dashboard");
     await screen.findByText(/live · updated/i);
-    expect(screen.getByText(/Not a count of fixed incidents/)).toBeTruthy();
-    expect(container.textContent).not.toMatch(/resolved/i);
+    expect(cell("System")).toBe("Unknown");
+    // ("Critical" is also the label of the critical-incidents stat, so check the status itself.)
+    expect(cell("System")).not.toMatch(/healthy|degraded|critical/i);
+    expect(screen.queryByText(/^(Healthy|Degraded)$/)).toBeNull();
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
   });
 
-  it("marks health, MTTR, metrics, clusters and services as unavailable instead of inventing them", async () => {
+  it("shows no severity, services or clusters: it says they are not provided", async () => {
     await show("dashboard");
     await screen.findByText(/live · updated/i);
-    expect(screen.getByText("Health score").nextElementSibling?.textContent).toBe("—");
-    expect(screen.getByText("Not measured by the backend")).toBeTruthy();
-    expect(screen.getByText("MTTR").nextElementSibling?.textContent).toBe("—");
-    // (A panel's title can share its name with the notice inside it: check that a notice says so.)
+    expect(cell("Critical")).toBe("—");
+    expect(screen.getByText("severity not provided")).toBeTruthy();
+    expect(cell("Services")).toBe("—");
+    expect(cell("Clusters up")).toBe("—");
+    expect(screen.getAllByText("no telemetry")).toHaveLength(2);
+    expect(screen.queryByText("n/a")).toBeNull(); // no per-row severity placeholder noise
+  });
+
+  it("lists the most recent real incidents, each linking to its investigation page", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+    for (const item of list.items.slice(0, 5)) {
+      expect(hrefs).toContain(`/incidents/${item.incident_id}`);
+    }
+    expect(screen.getAllByText("Active").length).toBe(
+      list.items.slice(0, 5).filter((i) => i.state === "active").length,
+    );
+  });
+
+  it("shows the latest active incident's own recorded events as the activity feed", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    await screen.findByText("Incident detected");
+    expect(mocks.events).toHaveBeenCalledWith({
+      data: { incidentId: latestActive.incident_id, after: 0 },
+    });
+    expect(screen.getByText("OOMKilled · namespace demo")).toBeTruthy();
+  });
+
+  it("says activity could not be loaded when only that call fails, and still shows the rest", async () => {
+    mocks.events.mockResolvedValue(fail("upstream", "down"));
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText(/Pipeline activity/).parentElement?.textContent).toMatch(/unavailable/);
+    expect(cell("Active incidents")).toBe(String(list.counts.active));
+  });
+
+  it("asks for no activity when there is no active incident, and says so", async () => {
+    mocks.list.mockResolvedValue(
+      ok({
+        ...list,
+        items: list.items.filter((i) => i.state === "past"),
+        counts: { active: 0, past: list.counts.past },
+      }),
+    );
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText("No active incident")).toBeTruthy();
+    expect(mocks.events).not.toHaveBeenCalled();
+  });
+
+  it("marks CPU, memory, network, Kubernetes health and topology as unavailable instead of inventing them", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
     for (const what of [
-      "Resource utilization",
+      "CPU utilization",
+      "Memory utilization",
       "Network throughput",
-      "Cluster health",
-      "Service health",
+      "Kubernetes health",
+      "Cluster topology",
     ]) {
       const says = screen
         .getAllByText(what)
@@ -335,23 +399,40 @@ describe("the overview, with real backend data", () => {
     mocks.status.mockResolvedValue(fail("upstream", "down"));
     await show("dashboard");
     await screen.findByText(/live · updated/i);
-    expect(screen.queryByText(/Backend database/)).toBeNull();
-    expect(screen.getByText("Active incidents")).toBeTruthy();
+    expect(screen.queryByText(/db ok/)).toBeNull();
+    expect(cell("Active incidents")).toBe(String(list.counts.active));
   });
 });
 
-describe("the infrastructure page", () => {
+describe("the infrastructure page, live", () => {
   it("says the backend has no such data, asks it for nothing, and shows no cluster numbers", async () => {
     backendUp();
     const { container } = await show("infrastructure");
-    expect(await screen.findByText(/not provided by the IncidentGPT backend API yet/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /does not provide cluster, node, service, resource or topology data yet/,
+      ),
+    ).toBeTruthy();
+    for (const what of [
+      "Cluster topology",
+      "Kubernetes health",
+      "CPU utilization",
+      "Memory utilization",
+      "Network throughput",
+    ]) {
+      const says = screen
+        .getAllByText(what)
+        .some((el) => /unavailable/.test(el.parentElement?.textContent ?? ""));
+      expect(says, what).toBe(true);
+    }
     expect(callsToBackend()).toBe(0);
-    expect(container.textContent).not.toMatch(/prod-eu-1|payments-api|ip-10-0/);
+    expect(container.textContent).not.toMatch(/kind-demo|node-b|38 running/);
+    expect(screen.queryByText(/demo data/i)).toBeNull();
   });
 });
 
 describe("when the live backend cannot be used, the page says so and never shows demo data", () => {
-  const DEMO_MARKERS = /INC-20\d\d|payments-api|prod-eu-1/;
+  const DEMO_MARKERS = /INC-20\d\d|payments-api|prod-eu-1|kind-demo/;
 
   it("not configured: names the settings to fix", async () => {
     mocks.list.mockResolvedValue(fail("not_configured", "The IncidentGPT API is not configured"));
@@ -442,5 +523,26 @@ describe("explicit fixture mode", () => {
     await screen.findByText(/INC-2041/);
     await waitFor(() => expect(callsToBackend()).toBe(0));
     expect(container.textContent).not.toContain(list.items[0]!.incident_id);
+  });
+
+  it("shows the demo dashboard: labelled, no backend request, demo telemetry and incidents", async () => {
+    window.history.replaceState({}, "", "/dashboard?fixtures=1");
+    const { container } = await show("dashboard");
+    expect(await screen.findByText("kind-demo")).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+    expect(callsToBackend()).toBe(0);
+    expect(screen.getByText("38 running")).toBeTruthy();
+    expect(screen.getAllByText(/Memory exhaustion|OOMKilled/).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toContain(list.items[0]!.incident_id);
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+  });
+
+  it("shows the demo infrastructure with demo telemetry, labelled, with no backend request", async () => {
+    window.history.replaceState({}, "", "/infrastructure?fixtures=1");
+    await show("infrastructure");
+    expect(await screen.findByText("kind-demo")).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/does not provide cluster/)).toBeNull();
+    expect(callsToBackend()).toBe(0);
   });
 });

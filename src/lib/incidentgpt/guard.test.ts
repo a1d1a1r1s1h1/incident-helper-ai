@@ -97,6 +97,29 @@ describe("every IncidentGPT server function is guarded", () => {
   });
 });
 
+describe("there is exactly one fixture mechanism", () => {
+  it("the old ?demo=1 switch is gone", () => {
+    for (const file of sourceFiles(SRC)) {
+      const text = read(file);
+      expect(text, file).not.toMatch(/\?demo=1/);
+      expect(text, file).not.toMatch(/\bdemo\s*:\s*z\./); // validateSearch({ demo: ... })
+      expect(text, file).not.toMatch(/search=\{\{\s*demo/); // <Link search={{ demo: true }}>
+    }
+  });
+
+  it("demo data enters only through fixtures.ts, which only source.ts imports", () => {
+    const importers = (name: string) =>
+      sourceFiles(SRC)
+        .filter((f) =>
+          new RegExp(String.raw`from\s+["'](\./|@/lib/incidentgpt/)${name}["']`).test(read(f)),
+        )
+        .map((f) => path.basename(f))
+        .sort();
+    expect(importers("demo-telemetry")).toEqual(["fixtures.ts"]);
+    expect(importers("fixtures")).toEqual(["source.ts"]);
+  });
+});
+
 describe("the backend credentials never reach the browser", () => {
   const browserShipped = sourceFiles(SRC).filter(
     (f) =>

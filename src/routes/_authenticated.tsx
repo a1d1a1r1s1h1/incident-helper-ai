@@ -155,8 +155,13 @@ function Layout() {
           </div>
         </header>
         {mode === "fixtures" && !onChat && (
-          <div className="border-b border-demo/40 bg-demo/15 px-5 py-1.5 text-xs text-demo-foreground">
-            Demo mode — every number, incident and resource on these pages is simulated for UI development. Nothing here is live.
+          <div role="status" className="flex items-center justify-between gap-3 border-b border-demo/40 bg-demo/15 px-5 py-1.5 text-xs text-demo-foreground">
+            <span>
+              <strong className="font-mono tracking-widest">DEMO DATA</strong> — illustrative sample for design preview. Not your cluster; no backend request is made.
+            </span>
+            <button type="button" onClick={() => setFixtureMode(false)} className="shrink-0 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Exit demo
+            </button>
           </div>
         )}
         {onChat && (

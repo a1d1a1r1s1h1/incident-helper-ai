@@ -17,13 +17,14 @@
  * Safe to import in the browser: no secrets, no server code.
  */
 import type {
+  ActivityEvent,
+  DashboardSnapshot,
   Evidence,
   Hypothesis,
   IncidentDetail,
   IncidentNarrative,
   IncidentScope,
   IncidentSummary,
-  OverviewSnapshot,
   PipelineStage,
   TimelineEvent,
 } from "./contracts";
@@ -281,20 +282,41 @@ export function toIncidentSummaries(list: ApiIncidentList): IncidentSummary[] {
   return list.items.map(toIncidentSummary);
 }
 
-export function toOverview(list: ApiIncidentList, status: ServiceStatus | null): OverviewSnapshot {
+/**
+ * The pipeline activity feed: the recorded events of one real incident, newest last as the
+ * backend recorded them. Uses the same event reading as the investigation timeline.
+ */
+export function toActivity(incidentId: string, events: ApiEventList): ActivityEvent[] {
+  return events.items.map((event) => ({
+    id: `${incidentId}:${event.event_id}`,
+    type: event.event_type,
+    at: event.occurred_at,
+    incidentId,
+    ...labelOf(describeEvent(event.event_type, event.payload)),
+  }));
+}
+const labelOf = ({ title, detail }: { title: string; detail?: string }) => ({
+  label: title,
+  detail,
+});
+
+/**
+ * The operations dashboard. `activity` is the most recent active incident's own events
+ * (`null` if there is none or they could not be loaded). Everything the backend does not
+ * provide -- telemetry, cluster and service health -- is `telemetry: null`.
+ */
+export function toDashboard(
+  list: ApiIncidentList,
+  status: ServiceStatus | null,
+  activity: ActivityEvent[] | null,
+): DashboardSnapshot {
   return {
-    healthScore: null,
     activeIncidents: list.counts.active,
     pastIncidents: list.counts.past,
     activeWindowMinutes: list.active_window_minutes,
-    mttrMinutes: null, // nothing verifies a fix, so there is no time-to-resolve to average
-    cpu: null,
-    memory: null,
-    networkIn: null,
-    networkOut: null,
-    clusters: null,
-    services: null,
     recentIncidents: list.items.slice(0, 5).map(toIncidentSummary),
+    activity,
+    telemetry: null,
     database: status?.database ?? null,
   };
 }
