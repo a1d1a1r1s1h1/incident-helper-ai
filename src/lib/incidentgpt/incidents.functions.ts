@@ -1,0 +1,64 @@
+/**
+ * Server functions the browser calls for IncidentGPT data.
+ *
+ * Every one is declared with the requireOperator middleware: a signed-in Supabase
+ * session AND an allowlisted, verified operator email, both enforced here on the
+ * server. The browser never receives the backend's URL or token; this file ships to
+ * the browser only as RPC stubs.
+ *
+ * They return a typed result: `{ ok: true, source, data }` or `{ ok: false, error }`.
+ * A failed backend request is returned as a failure. It is never replaced with
+ * sample data -- `source` is "fixture" only if the server was explicitly started in
+ * fixture mode, and the UI labels that loudly.
+ */
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireOperator } from "./operator-middleware";
+import {
+  UUID_PATTERN,
+  type ApiResult,
+  type IncidentDetail,
+  type IncidentEventList,
+  type IncidentList,
+} from "./schemas";
+
+// The backend client holds the service token, so each handler loads
+// ./incidents.server with a dynamic import INSIDE its own body. The build strips
+// handler bodies from the browser bundle; anything imported at the top of this file
+// (or used by a helper function out here) would ship to the browser instead.
+// guard.test.ts and scripts/check-bundle.mjs both enforce this.
+
+const incidentId = z.string().regex(UUID_PATTERN, "not a valid incident id");
+
+export const listIncidentsFn = createServerFn({ method: "POST" })
+  .middleware([requireOperator])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        state: z.enum(["active", "past", "all"]).default("all"),
+        limit: z.number().int().min(1).max(200).default(50),
+      })
+      .parse(d ?? {}),
+  )
+  .handler(async ({ data, context }): Promise<ApiResult<IncidentList>> => {
+    const { listIncidents } = await import("./incidents.server");
+    return listIncidents(data, context.operatorEmail);
+  });
+
+export const getIncidentFn = createServerFn({ method: "POST" })
+  .middleware([requireOperator])
+  .inputValidator((d: unknown) => z.object({ incidentId }).parse(d))
+  .handler(async ({ data, context }): Promise<ApiResult<IncidentDetail>> => {
+    const { getIncident } = await import("./incidents.server");
+    return getIncident(data.incidentId, context.operatorEmail);
+  });
+
+export const listIncidentEventsFn = createServerFn({ method: "POST" })
+  .middleware([requireOperator])
+  .inputValidator((d: unknown) =>
+    z.object({ incidentId, after: z.number().int().min(0).default(0) }).parse(d),
+  )
+  .handler(async ({ data, context }): Promise<ApiResult<IncidentEventList>> => {
+    const { listIncidentEvents } = await import("./incidents.server");
+    return listIncidentEvents(data.incidentId, { after: data.after }, context.operatorEmail);
+  });
