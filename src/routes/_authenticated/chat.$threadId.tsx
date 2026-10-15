@@ -143,7 +143,6 @@ function ChatWindow({ threadId, initial, clusterName }: { threadId: string; init
                     };
                     const name = p.type.slice(5);
                     const meta = toolMeta[name];
-                    const Icon = meta?.icon ?? Database;
                     return (
                       <Tool key={i} defaultOpen={false}>
                         <ToolHeader type={tp.type as never} state={tp.state} title={meta?.label ?? name} />
@@ -151,7 +150,6 @@ function ChatWindow({ threadId, initial, clusterName }: { threadId: string; init
                           <ToolInput input={tp.input} />
                           <ToolOutput output={tp.output as never} errorText={tp.errorText} />
                         </ToolContent>
-                        <Icon className="hidden" />
                       </Tool>
                     );
                   }
