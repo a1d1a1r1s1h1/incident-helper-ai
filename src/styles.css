@@ -61,6 +61,13 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-sev1: var(--sev1);
+  --color-sev2: var(--sev2);
+  --color-sev3: var(--sev3);
+  --color-sev4: var(--sev4);
+  --color-demo: var(--demo);
+  --color-demo-foreground: var(--demo-foreground);
   --font-sans: var(--app-font-sans);
   --font-mono: var(--app-font-mono);
 }
@@ -87,6 +94,13 @@
   --destructive-foreground: oklch(0.98 0 0);
   --success: oklch(0.72 0.16 150);
   --warning: oklch(0.82 0.16 85);
+  --info: oklch(0.7 0.12 230);
+  --sev1: oklch(0.64 0.22 25);
+  --sev2: oklch(0.72 0.18 50);
+  --sev3: oklch(0.82 0.16 85);
+  --sev4: oklch(0.7 0.12 230);
+  --demo: oklch(0.55 0.2 300);
+  --demo-foreground: oklch(0.97 0.02 300);
   --border: oklch(0.3 0.015 260);
   --input: oklch(0.32 0.015 260);
   --ring: oklch(0.76 0.17 60);
