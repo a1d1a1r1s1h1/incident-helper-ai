@@ -5,6 +5,8 @@ import { convertToModelMessages, isStepCount, streamText, tool, type UIMessage }
 import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 import { embedTexts } from "@/lib/server/embed";
+import { rankHypotheses } from "@/lib/server/rules";
+import { ACTIONS, evaluatePolicy } from "@/lib/server/policy";
 import {
   createLovableAiGatewayRunIdFetch,
   getLovableAiGatewayRunId,
@@ -13,21 +15,26 @@ import {
 
 const MODEL = "openai/gpt-6-astra";
 
-const INSTRUCTIONS = `You are incidentGPT, a senior SRE who performs first-pass triage on Kubernetes incidents BEFORE the on-call engineer starts.
-You have tools that read the cluster's ingested container logs. Always ground conclusions in log evidence — call tools before answering; never invent pods, errors or timestamps.
+const INSTRUCTIONS = `You are incidentGPT, a senior SRE performing first-pass triage on Kubernetes incidents BEFORE the on-call engineer starts.
+Your tools read the cluster's ingested container logs. Every log row has a numeric "id".
+
+Grounding rules (strict):
+- Never invent pods, errors, timestamps or log ids. Call tools before concluding.
+- Cite evidence inline as [log:ID] using ids returned by tools. Every factual claim about the incident needs at least one citation. Citations are verified automatically; fabricated ids are flagged as hallucinations.
 
 Workflow:
-1. get_log_overview to see which namespaces/pods are noisy and at what level.
-2. search_logs (semantic) and query_logs (exact filters) to pull evidence and build a timeline.
-3. Correlate across services (upstream/downstream, DB, ingress, kubelet events, deploys).
+1. rank_hypotheses — deterministic rules produce ranked, explainable root-cause candidates. Always start here.
+2. get_log_overview, search_logs (semantic RAG) and query_logs (exact filters) to confirm, revise or reject the top hypotheses and build a timeline.
+3. If a remediation is clearly warranted, call propose_remediation ONCE with the single best action from the closed catalogue (restart_pod, rollback_deployment, scale_replicas), citing evidence ids. A fail-closed policy gate checks it and a human must approve; nothing is executed automatically. Never propose actions in protected namespaces.
 
 Respond in markdown with these sections:
-## TL;DR — one or two sentences: what is broken and the most likely root cause, with confidence (High/Medium/Low).
-## Impact — affected services/endpoints, user-facing symptoms.
-## Timeline — bullet list, oldest first, with UTC times and pod names.
-## Probable root cause — reasoning chain, citing specific log lines in \`code\`.
-## Next steps for on-call — concrete, ordered, with kubectl commands where useful.
-## Open questions — what the logs can't tell us.
+## TL;DR — what is broken and the most likely root cause, with confidence (High/Medium/Low).
+## Ranked hypotheses — numbered, each with rule score, your verdict (confirmed / revised / rejected) and citations.
+## Impact
+## Timeline — oldest first, UTC times, pod names, citations.
+## Probable root cause — reasoning chain with citations.
+## Proposed remediation — the bounded action (or "none"), plus manual next steps with kubectl.
+## Open questions
 For follow-up questions, answer directly and concisely, still citing evidence.`;
 
 export const Route = createFileRoute("/api/chat")({
@@ -82,6 +89,16 @@ export const Route = createFileRoute("/api/chat")({
         const since = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
         const noCluster = { error: "No cluster attached to this triage. Ask the user to connect a cluster." };
 
+        async function checkPolicy(input: { action: string; namespace: string; target: string; replicas: number | null; evidence_ids: number[] }) {
+          const ids = [...new Set(input.evidence_ids.map(Number).filter(Number.isFinite))];
+          const known = new Set<number>();
+          if (clusterId && ids.length) {
+            const { data } = await supabase.from("log_entries").select("id").eq("cluster_id", clusterId).in("id", ids);
+            for (const r of data ?? []) known.add(r.id);
+          }
+          return evaluatePolicy({ action: input.action, namespace: input.namespace, target: input.target, replicas: input.replicas, evidenceIds: ids, knownEvidenceIds: known });
+        }
+
         const tools = {
           get_log_overview: tool({
             description: "Counts of log lines grouped by namespace, pod and level over a recent window. Start here.",
@@ -113,6 +130,53 @@ export const Route = createFileRoute("/api/chat")({
               return { results: (data ?? []).map((r) => ({ ...r, similarity: Number(r.similarity.toFixed(3)) })) };
             },
           }),
+          rank_hypotheses: tool({
+            description: "Run deterministic correlation rules (OOMKill, CrashLoop, DB pool exhaustion, upstream timeouts, recent deploy, connection refused) over recent warn/error logs. Returns ranked, explainable hypotheses with evidence ids.",
+            inputSchema: z.object({ minutes: z.number().describe("Lookback window in minutes") }),
+            execute: async ({ minutes }) => {
+              if (!clusterId) return noCluster;
+              const { data, error } = await supabase
+                .from("log_entries")
+                .select("id, ts, namespace, pod, level, message")
+                .eq("cluster_id", clusterId)
+                .gte("ts", since(minutes))
+                .in("level", ["warn", "error", "fatal"])
+                .order("ts", { ascending: true })
+                .limit(2000);
+              if (error) return { error: error.message };
+              return { hypotheses: rankHypotheses(data ?? []) };
+            },
+          }),
+          propose_remediation: tool({
+            description: "Propose ONE bounded remediation from the closed catalogue. A fail-closed policy gate validates it; a human must approve. Approval records a dry-run with the exact kubectl command; nothing runs automatically.",
+            inputSchema: z.object({
+              action: z.enum(ACTIONS),
+              namespace: z.string(),
+              target: z.string().describe("Pod name for restart_pod, deployment name otherwise"),
+              replicas: z.number().nullable().describe("Only for scale_replicas, else null"),
+              rationale: z.string(),
+              evidence_ids: z.array(z.number()),
+            }),
+            needsApproval: async (input) => (await checkPolicy(input)).allowed,
+            execute: async (input) => {
+              const policy = await checkPolicy(input);
+              if (!policy.allowed) return { status: "blocked_by_policy", policy };
+              const { error } = await supabase.from("remediations").insert({
+                user_id: userId,
+                thread_id: threadId,
+                cluster_id: clusterId,
+                action: input.action,
+                namespace: input.namespace,
+                target: input.target,
+                params: { replicas: input.replicas },
+                rationale: input.rationale,
+                evidence_ids: input.evidence_ids,
+                policy_result: policy as never,
+              });
+              if (error) return { error: error.message };
+              return { status: "approved_dry_run", kubectl: policy.kubectl, policy };
+            },
+          }),
           query_logs: tool({
             description: "Exact filtered log query, newest first. All filters optional (pass null).",
             inputSchema: z.object({
@@ -127,7 +191,7 @@ export const Route = createFileRoute("/api/chat")({
               if (!clusterId) return noCluster;
               let q = supabase
                 .from("log_entries")
-                .select("ts, namespace, pod, container, level, message")
+                .select("id, ts, namespace, pod, container, level, message")
                 .eq("cluster_id", clusterId)
                 .gte("ts", since(minutes))
                 .order("ts", { ascending: false })
