@@ -52,7 +52,9 @@ function overviewOf(d: DashboardSnapshot, fetchedAt: string | null): SystemOverv
       ? d.recentIncidents.filter((i) => i.state === "active" && i.severity === "sev1").length
       : null,
     services: t ? t.kube.services : null,
-    clusters: t ? { available: t.clusters.filter((c) => c.available).length, total: t.clusters.length } : null,
+    clusters: t
+      ? { available: t.clusters.filter((c) => c.available).length, total: t.clusters.length }
+      : null,
     lastRefresh: fetchedAt ?? t?.asOf ?? null,
   };
 }
@@ -65,19 +67,39 @@ function Dashboard() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Operations</h1>
-            <p className="text-sm text-muted-foreground">Incidents and pipeline activity; cluster health where the backend provides it.</p>
+            <p className="text-sm text-muted-foreground">
+              Incidents and pipeline activity; cluster health where the backend provides it.
+            </p>
           </div>
-          {view.status === "fixture" ? <DemoBadge /> : view.status === "live" ? <LiveBadge fetchedAt={view.fetchedAt} /> : null}
+          {view.status === "fixture" ? (
+            <DemoBadge />
+          ) : view.status === "live" ? (
+            <LiveBadge fetchedAt={view.fetchedAt} />
+          ) : null}
         </div>
         <ViewGate view={view}>
-          {(d) => <DashboardBody d={d} fetchedAt={view.status === "live" ? view.fetchedAt : null} demo={view.status === "fixture"} />}
+          {(d) => (
+            <DashboardBody
+              d={d}
+              fetchedAt={view.status === "live" ? view.fetchedAt : null}
+              demo={view.status === "fixture"}
+            />
+          )}
         </ViewGate>
       </div>
     </div>
   );
 }
 
-function DashboardBody({ d, fetchedAt, demo }: { d: DashboardSnapshot; fetchedAt: string | null; demo: boolean }) {
+function DashboardBody({
+  d,
+  fetchedAt,
+  demo,
+}: {
+  d: DashboardSnapshot;
+  fetchedAt: string | null;
+  demo: boolean;
+}) {
   const t = d.telemetry;
   return (
     <>
@@ -87,7 +109,14 @@ function DashboardBody({ d, fetchedAt, demo }: { d: DashboardSnapshot; fetchedAt
           title="Incidents"
           demo={demo}
           className="lg:col-span-2"
-          action={<Link to="/incidents" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">All <ArrowRight className="size-3" /></Link>}
+          action={
+            <Link
+              to="/incidents"
+              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              All <ArrowRight className="size-3" />
+            </Link>
+          }
         >
           <IncidentsPanel items={d.recentIncidents} />
         </Panel>
@@ -95,23 +124,52 @@ function DashboardBody({ d, fetchedAt, demo }: { d: DashboardSnapshot; fetchedAt
           {d.activity ? (
             <ActivityFeed events={d.activity} />
           ) : d.activeIncidents > 0 ? (
-            <Unavailable what="Pipeline activity" note="The latest active incident's events could not be loaded." />
+            <Unavailable
+              what="Pipeline activity"
+              note="The latest active incident's events could not be loaded."
+            />
           ) : (
-            <EmptyState title="No active incident" hint="Activity shows the recorded events of the latest active incident." />
+            <EmptyState
+              title="No active incident"
+              hint="Activity shows the recorded events of the latest active incident."
+            />
           )}
         </Panel>
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <Panel title="CPU" demo={demo}>{t ? <ResourceChart series={t.cpu} label="CPU" /> : <Unavailable what="CPU utilization" />}</Panel>
-        <Panel title="Memory" demo={demo}>{t ? <ResourceChart series={t.memory} label="Memory" /> : <Unavailable what="Memory utilization" />}</Panel>
-        <Panel title="Network" demo={demo} className="md:col-span-2 xl:col-span-1">{t ? <NetworkChart series={t.network} /> : <Unavailable what="Network throughput" />}</Panel>
+        <Panel title="CPU" demo={demo}>
+          {t ? (
+            <ResourceChart series={t.cpu} label="CPU" />
+          ) : (
+            <Unavailable what="CPU utilization" />
+          )}
+        </Panel>
+        <Panel title="Memory" demo={demo}>
+          {t ? (
+            <ResourceChart series={t.memory} label="Memory" />
+          ) : (
+            <Unavailable what="Memory utilization" />
+          )}
+        </Panel>
+        <Panel title="Network" demo={demo} className="md:col-span-2 xl:col-span-1">
+          {t ? <NetworkChart series={t.network} /> : <Unavailable what="Network throughput" />}
+        </Panel>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Kubernetes health" demo={demo}>{t ? <KubeHealthPanel k={t.kube} /> : <Unavailable what="Kubernetes health" />}</Panel>
+        <Panel title="Kubernetes health" demo={demo}>
+          {t ? <KubeHealthPanel k={t.kube} /> : <Unavailable what="Kubernetes health" />}
+        </Panel>
         <Panel
           title="Infrastructure"
           demo={demo}
-          action={<Link to="/infrastructure" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">Expand <ArrowRight className="size-3" /></Link>}
+          action={
+            <Link
+              to="/infrastructure"
+              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              Expand <ArrowRight className="size-3" />
+            </Link>
+          }
         >
           {t ? <TopologyPanel topology={t.topology} /> : <Unavailable what="Cluster topology" />}
         </Panel>
