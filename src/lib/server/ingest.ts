@@ -89,7 +89,7 @@ export async function insertLogs(
     important.map(({ r }) => `[${r.level}] ${r.namespace ?? ""}/${r.pod ?? ""}: ${r.message}`),
   );
   const embByIndex = new Map<number, number[]>();
-  important.forEach(({ i }, j) => embByIndex.set(i, vectors[j]));
+  important.forEach(({ i }, j) => { const v = vectors[j]; if (v) embByIndex.set(i, v); });
 
   const rows = records.map((r, i) => ({
     cluster_id: cluster.id,
