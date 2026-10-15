@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { Database, FileSearch, ListFilter } from "lucide-react";
+import { Database, FileSearch, ListFilter, ShieldCheck, Scale } from "lucide-react";
+import { CitationSummary, collectEvidenceIds, HypothesesCard, RemediationCard, linkCitations } from "@/components/triage-cards";
 import { supabase } from "@/integrations/supabase/client";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
@@ -60,6 +61,8 @@ const toolMeta: Record<string, { label: string; icon: typeof Database }> = {
   get_log_overview: { label: "Log overview", icon: Database },
   search_logs: { label: "Semantic log search", icon: FileSearch },
   query_logs: { label: "Filtered log query", icon: ListFilter },
+  rank_hypotheses: { label: "Rule-based hypotheses", icon: Scale },
+  propose_remediation: { label: "Bounded remediation", icon: ShieldCheck },
 };
 
 const quick = [
@@ -71,7 +74,8 @@ const quick = [
 function ChatWindow({ threadId, initial, clusterName }: { threadId: string; initial: UIMessage[]; clusterName: string | null }) {
   const qc = useQueryClient();
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const { messages, sendMessage, status, stop } = useChat({
+  const { messages, sendMessage, status, stop, addToolApprovalResponse } = useChat({
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     id: threadId,
     messages: initial,
     transport: new DefaultChatTransport({
@@ -89,6 +93,7 @@ function ChatWindow({ threadId, initial, clusterName }: { threadId: string; init
     },
   });
   const busy = status === "submitted" || status === "streaming";
+  const evidenceIds = collectEvidenceIds(messages);
 
   useEffect(() => {
     if (!busy) inputRef.current?.focus();
@@ -127,7 +132,12 @@ function ChatWindow({ threadId, initial, clusterName }: { threadId: string; init
               <MessageContent>
                 {m.parts.map((p, i) => {
                   if (p.type === "text") {
-                    return m.role === "assistant" ? <MessageResponse key={i}>{p.text}</MessageResponse> : <span key={i}>{p.text}</span>;
+                    return m.role === "assistant" ? (
+                      <div key={i}>
+                        <MessageResponse>{linkCitations(p.text, evidenceIds)}</MessageResponse>
+                        {status !== "streaming" && <CitationSummary text={p.text} known={evidenceIds} />}
+                      </div>
+                    ) : <span key={i}>{p.text}</span>;
                   }
                   if (p.type === "reasoning") {
                     return (
@@ -143,14 +153,27 @@ function ChatWindow({ threadId, initial, clusterName }: { threadId: string; init
                     };
                     const name = p.type.slice(5);
                     const meta = toolMeta[name];
+                    const Icon = meta?.icon ?? Database;
+                    const approval = (p as { approval?: { id: string } }).approval;
                     return (
-                      <Tool key={i} defaultOpen={false}>
-                        <ToolHeader type={tp.type as never} state={tp.state} title={meta?.label ?? name} />
+                      <div key={i} className="space-y-2">
+                      <Tool defaultOpen={false}>
+                        <ToolHeader type={tp.type as never} state={tp.state} title={meta?.label ?? name} icon={<Icon className="size-4 text-primary" />} />
                         <ToolContent>
                           <ToolInput input={tp.input} />
                           <ToolOutput output={tp.output as never} errorText={tp.errorText} />
                         </ToolContent>
                       </Tool>
+                      {name === "rank_hypotheses" && tp.state === ("output-available" as never) && <HypothesesCard output={tp.output} />}
+                      {name === "propose_remediation" && (
+                        <RemediationCard
+                          input={tp.input}
+                          output={tp.output}
+                          state={tp.state as string}
+                          onDecide={approval ? (approved) => addToolApprovalResponse({ id: approval.id, approved }) : undefined}
+                        />
+                      )}
+                      </div>
                     );
                   }
                   return null;
