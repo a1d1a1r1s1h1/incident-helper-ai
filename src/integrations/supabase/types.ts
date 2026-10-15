@@ -123,6 +123,69 @@ export type Database = {
           },
         ]
       }
+      remediations: {
+        Row: {
+          action: string
+          cluster_id: string | null
+          created_at: string
+          evidence_ids: number[]
+          id: string
+          namespace: string
+          params: Json
+          policy_result: Json
+          rationale: string | null
+          status: string
+          target: string
+          thread_id: string
+          user_id: string
+        }
+        Insert: {
+          action: string
+          cluster_id?: string | null
+          created_at?: string
+          evidence_ids?: number[]
+          id?: string
+          namespace: string
+          params?: Json
+          policy_result: Json
+          rationale?: string | null
+          status?: string
+          target: string
+          thread_id: string
+          user_id: string
+        }
+        Update: {
+          action?: string
+          cluster_id?: string | null
+          created_at?: string
+          evidence_ids?: number[]
+          id?: string
+          namespace?: string
+          params?: Json
+          policy_result?: Json
+          rationale?: string | null
+          status?: string
+          target?: string
+          thread_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "remediations_cluster_id_fkey"
+            columns: ["cluster_id"]
+            isOneToOne: false
+            referencedRelation: "clusters"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "remediations_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       threads: {
         Row: {
           cluster_id: string | null

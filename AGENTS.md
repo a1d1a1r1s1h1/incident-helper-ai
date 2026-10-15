@@ -14,5 +14,8 @@
 - Log ingestion goes through `/api/public/ingest`, authenticated by a per-cluster ingest token; inserts use the admin client server-side because users have no insert grant on log_entries.
 - Only warn/error/fatal log lines are embedded (pgvector, 768 dims), which keeps embedding costs bounded while still powering RAG search.
 - The chat agent lives in `/api/chat` (streaming, tool-calling); it verifies the user's bearer token and queries logs as that user under RLS.
+- Deterministic rules (`src/lib/server/rules.ts`) rank hypotheses before LLM reasoning, so diagnosis stays explainable and testable without AI.
+- Remediation is a closed catalogue gated by a fail-closed policy (`src/lib/server/policy.ts`) plus human approval; approval only records a dry run with a kubectl command — the app never touches the cluster.
+- The model cites evidence as `[log:ID]`; the UI verifies each id against real tool outputs and flags unknown ids as hallucinations.
 - Threads and messages are stored in the database per user; each thread has its own `/chat/$threadId` page.
 - tsconfig turns off exactOptionalPropertyTypes / noPropertyAccessFromIndexSignature / noImplicitReturns so the installed AI Elements components compile.
