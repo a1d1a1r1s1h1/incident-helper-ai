@@ -61,14 +61,14 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-success: var(--success);
   --color-warning: var(--warning);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --font-sans: var(--app-font-sans);
+  --font-mono: var(--app-font-mono);
 }
 
 :root {
   --radius: 0.5rem;
-  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --app-font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --app-font-mono: "JetBrains Mono", ui-monospace, monospace;
   --background: oklch(0.16 0.01 260);
   --foreground: oklch(0.94 0.01 90);
   --card: oklch(0.2 0.012 260);
@@ -119,7 +119,7 @@
 }
 
 @layer base {
-  body { font-family: var(--font-sans); }
+  body { font-family: var(--app-font-sans); }
 }
 
 @utility bg-signal { background-image: var(--gradient-signal); }
