@@ -70,3 +70,6 @@ INCIDENTGPT_LIVE_TEST=1 node --env-file=.env.local node_modules/vitest/vitest.mj
 
 The hosted Lovable preview cannot reach a backend on `localhost`; set `INCIDENTGPT_API_MODE=fixture` there
 to show the recorded sample (clearly labelled) instead.
+
+## Operations dashboard (Lovable, presentational)
+- `/dashboard` and `/infrastructure` render through `src/lib/dashboard/contracts.ts` (proposed shapes); telemetry/topology show "not connected" until the backend provides them, and demo data appears only via `?demo=1` with a persistent DEMO DATA banner — never as a fallback.
