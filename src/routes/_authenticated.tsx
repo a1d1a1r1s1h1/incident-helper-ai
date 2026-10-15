@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { LogOut, Plus, Server, Siren, Trash2 } from "lucide-react";
+import { LayoutDashboard, LogOut, Network, Plus, Server, Siren, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -111,8 +111,14 @@ function Layout() {
           {threads.data?.length === 0 && <p className="px-2 py-2 text-xs text-muted-foreground">No triages yet.</p>}
         </nav>
         <div className="space-y-1 border-t border-sidebar-border p-2">
+          <Link to="/dashboard" className="flex items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-sidebar-accent [&.active]:bg-sidebar-accent">
+            <LayoutDashboard className="size-4" />Dashboard
+          </Link>
           <Link to="/incidents" className="flex items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-sidebar-accent [&.active]:bg-sidebar-accent">
             <Siren className="size-4" />Incidents
+          </Link>
+          <Link to="/infrastructure" className="flex items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-sidebar-accent [&.active]:bg-sidebar-accent">
+            <Network className="size-4" />Infrastructure
           </Link>
           <Link to="/clusters" className="flex items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-sidebar-accent [&.active]:bg-sidebar-accent">
             <Server className="size-4" />Clusters
