@@ -87,22 +87,23 @@ export function TopologyMap({ graph }: { graph: TopologyGraph }) {
   while (q.length) {
     const id = q.shift()!;
     for (const e of graph.edges.filter((x) => x.from === id)) {
-      if (depth[e.to] == null) { depth[e.to] = depth[id] + 1; q.push(e.to); }
+      if (depth[e.to] == null) { depth[e.to] = (depth[id] ?? 0) + 1; q.push(e.to); }
     }
   }
   const layers: string[][] = [];
   graph.nodes.forEach((n) => { const d = depth[n.id] ?? 0; (layers[d] ??= []).push(n.id); });
   const W = 720, H = 260, colW = W / layers.length;
   const pos: Record<string, { x: number; y: number }> = {};
+  const P = (id: string) => pos[id] ?? { x: 0, y: 0 };
   layers.forEach((ids, d) => ids.forEach((id, i) => (pos[id] = { x: colW * d + colW / 2, y: (H / (ids.length + 1)) * (i + 1) })));
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Service dependency topology">
       {graph.edges.map((e) => (
-        <line key={e.from + e.to} x1={pos[e.from].x} y1={pos[e.from].y} x2={pos[e.to].x} y2={pos[e.to].y}
+        <line key={e.from + e.to} x1={P(e.from).x} y1={P(e.from).y} x2={P(e.to).x} y2={P(e.to).y}
           stroke={e.degraded ? "var(--destructive)" : "var(--border)"} strokeWidth={e.degraded ? 1.75 : 1.25} strokeDasharray={e.degraded ? "5 4" : undefined} />
       ))}
       {graph.nodes.map((n) => (
-        <g key={n.id} transform={`translate(${pos[n.id].x - 62},${pos[n.id].y - 15})`}>
+        <g key={n.id} transform={`translate(${P(n.id).x - 62},${P(n.id).y - 15})`}>
           <rect width={124} height={30} rx={6} fill="var(--card)" stroke={nodeStroke[n.health]} strokeWidth={1.5} />
           <circle cx={12} cy={15} r={3.5} fill={nodeStroke[n.health]} />
           <text x={22} y={19} fontSize={11} fill="var(--foreground)" fontFamily="var(--app-font-mono)">{n.label.slice(0, 16)}</text>

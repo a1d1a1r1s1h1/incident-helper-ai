@@ -39,9 +39,9 @@ const nodes: NodeHealth[] = Array.from({ length: 8 }, (_, i) => ({
   name: `ip-10-0-${12 + i}-${40 + i * 3}`,
   cluster: i < 5 ? "prod-eu-1" : "prod-us-1",
   health: i === 2 ? "down" : i === 1 ? "degraded" : "healthy",
-  cpu: [41, 88, 0, 37, 52, 29, 44, 61][i],
-  memory: [58, 93, 0, 49, 66, 41, 55, 70][i],
-  pods: [27, 31, 0, 22, 25, 19, 24, 28][i],
+  cpu: [41, 88, 0, 37, 52, 29, 44, 61][i] ?? 0,
+  memory: [58, 93, 0, 49, 66, 41, 55, 70][i] ?? 0,
+  pods: [27, 31, 0, 22, 25, 19, 24, 28][i] ?? 0,
   podCapacity: 32,
   kubelet: "v1.30.4",
 }));
@@ -76,7 +76,7 @@ const incidents: IncidentSummary[] = [
 ];
 
 const detail: IncidentDetail = {
-  ...incidents[0],
+  ...incidents[0]!,
   pipeline: [
     { id: "ingest", label: "Ingest", status: "done", durationMs: 420 },
     { id: "detect", label: "Detect", status: "done", durationMs: 180 },
