@@ -19,7 +19,7 @@ import { DemoBanner, TelemetryUnavailable } from "@/components/dashboard/demo-ba
 import { DEMO_ACTIVITY, DEMO_INCIDENTS, DEMO_TELEMETRY } from "@/lib/dashboard/demo-data";
 import type { ActivityEvent, DashboardIncident } from "@/lib/dashboard/contracts";
 import { useIncidentEvents, useIncidents } from "@/lib/incidentgpt/hooks";
-import type { IncidentSummary } from "@/lib/incidentgpt/schemas";
+import type { ApiSuccess, IncidentList, IncidentSummary } from "@/lib/incidentgpt/schemas";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   validateSearch: z.object({ demo: z.boolean().optional() }),
@@ -132,7 +132,7 @@ function LiveActivity({ incidentId }: { incidentId: string }) {
 function LiveDashboard() {
   const q = useIncidents("all");
   const r = q.data;
-  const ok = r && r.ok ? r : null;
+  const ok: ApiSuccess<IncidentList> | null = r && r.ok ? (r as ApiSuccess<IncidentList>) : null;
   const failed = !!q.error || (r && !r.ok);
   const rows = ok ? ok.data.items.map(toRow) : [];
   const latestActive = ok?.data.items.filter((i) => i.state === "active").sort((a, b) => Date.parse(b.detected_at) - Date.parse(a.detected_at))[0];
