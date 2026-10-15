@@ -140,9 +140,8 @@ export const Route = createFileRoute("/api/chat")({
                 .select("id, ts, namespace, pod, level, message")
                 .eq("cluster_id", clusterId)
                 .gte("ts", since(minutes))
-                .in("level", ["warn", "error", "fatal"])
                 .order("ts", { ascending: true })
-                .limit(2000);
+                .limit(5000);
               if (error) return { error: error.message };
               return { hypotheses: rankHypotheses(data ?? []) };
             },
