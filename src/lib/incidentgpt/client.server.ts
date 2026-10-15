@@ -104,6 +104,16 @@ function statusFailure(status: number): IncidentGptError {
     return new IncidentGptError("forbidden", "The service token is not allowed to do that", status);
   }
   if (status === 404) return new IncidentGptError("not_found", "Not found", status);
+  // What a tunnel or its gateway answers when the machine behind it is off or the API is down
+  // (Cloudflare: 502/504, and 530 for "tunnel not connected"): the backend is unreachable, which
+  // the app shows as disconnected, not as a generic error.
+  if (status === 502 || status === 504 || status === 530) {
+    return new IncidentGptError(
+      "unreachable",
+      "The IncidentGPT backend is not reachable (the machine running it, its gateway or its tunnel may be offline)",
+      status,
+    );
+  }
   return new IncidentGptError(
     "upstream",
     `The IncidentGPT backend returned an error (HTTP ${status})`,
@@ -143,6 +153,9 @@ export function createIncidentGptClient(
     const headers: Record<string, string> = {
       Authorization: `Bearer ${config.token}`,
       Accept: "application/json",
+      // A header, not fetch's `cache` option: Cloudflare Workers (where this runs when hosted)
+      // do not reliably support that option. The gateway also answers `Cache-Control: no-store`.
+      "Cache-Control": "no-cache",
     };
     const claimed = cleanActor(actor);
     // A claim for the backend's audit trail only; the backend never trusts it.
@@ -159,7 +172,6 @@ export function createIncidentGptClient(
         method: "GET",
         headers,
         redirect: "manual",
-        cache: "no-store",
         signal: controller.signal,
       });
     } catch (error) {

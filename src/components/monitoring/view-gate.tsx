@@ -7,7 +7,7 @@ const HINTS: Record<string, string> = {
   not_configured:
     "On the server, set INCIDENTGPT_API_URL and INCIDENTGPT_API_TOKEN (see AGENTS.md).",
   unreachable:
-    "Check that the IncidentGPT backend is running and that this server can reach it (locally: ./scripts/host.sh in the backend repo).",
+    "Check that the IncidentGPT backend is running and that this server can reach it (locally: ./scripts/host.sh in the backend repo). If this app is hosted, also check that your laptop is on and that the port-forward, the gateway and the tunnel are running.",
   unauthorized:
     "This server's IncidentGPT token was rejected. Check INCIDENTGPT_API_TOKEN against the backend's INCIDENTGPT_API_TOKENS.",
   forbidden: "This server's IncidentGPT token does not have the scope this needs.",

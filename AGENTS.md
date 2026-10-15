@@ -88,8 +88,15 @@ Live smoke test against a running backend (read-only; skipped unless asked for):
 INCIDENTGPT_LIVE_TEST=1 node --env-file=.env.local node_modules/vitest/vitest.mjs run src/lib/incidentgpt/live.test.ts
 ```
 
-The hosted Lovable preview cannot reach a backend on `localhost`; there, use fixture mode (`?fixtures=1`
-or `VITE_INCIDENTGPT_FIXTURES=true`) and the pages say "Demo data".
+The hosted Lovable app cannot reach `localhost`. Two ways to run it:
+
+- **Live (the real backend on the laptop):** a Cloudflare tunnel to a restricted gateway, described in the
+  backend repo's `docs/hosted-frontend.md`. In Lovable's server secrets set `INCIDENTGPT_API_URL` (the tunnel
+  URL), `INCIDENTGPT_API_TOKEN` (the gateway token) and `INCIDENTGPT_OPERATOR_EMAILS`. They are read only by
+  the server functions (`process.env`), never `VITE_`-prefixed, and `VITE_INCIDENTGPT_FIXTURES` must stay
+  unset. If the laptop or tunnel is off the app shows "Backend not connected", never demo data.
+- **Demo (no backend):** fixture mode (`?fixtures=1` or `VITE_INCIDENTGPT_FIXTURES=true`); the pages say
+  "Demo data".
 
 ## Operations dashboard (Lovable, presentational)
 
@@ -103,3 +110,15 @@ or `VITE_INCIDENTGPT_FIXTURES=true`) and the pages say "Demo data".
 - Demo data (`src/lib/incidentgpt/demo-telemetry.ts` via `fixtures.ts`) appears only in the one fixture mode
   described above, under the layout's persistent "DEMO DATA" banner. There is no `?demo=1` switch; a guard test
   fails if one comes back.
+
+### Who owns what (so the two tools never overwrite each other)
+
+| Area | Owner | Rule |
+|---|---|---|
+| `src/lib/incidentgpt/**` (contracts, schemas, mappers, `data-mode`, `source`, server functions, client, operator gate), `scripts/`, tests, the integration section of this file | Claude Code | Lovable does not edit these. |
+| `src/components/dashboard/**`, `src/components/monitoring/**`, `src/components/ui/**`, `src/styles.css`, page layout and styling in `src/routes/_authenticated/*.tsx` | Lovable | Presentation only: components, styling, responsiveness, animation, charts. Props and view models come from `contracts.ts`; do not add data fetching, fixture switches, duplicate data sources or incident logic. |
+| `src/routeTree.gen.ts` | the build | Regenerate with `bun run build`; never hand-edit. |
+| `src/integrations/**`, `vite.config.ts`, `.lovable/`, `supabase/config.toml`, `drizzle/**` | Lovable-managed | Leave alone for this feature. |
+
+Do not write to the same Git branch at the same time. Whoever is working says so, and the other waits.
+Lovable is currently paused until the project owner confirms Claude Code has finished.

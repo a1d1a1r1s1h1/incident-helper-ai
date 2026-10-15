@@ -101,7 +101,9 @@ describe("a live request", () => {
     expect(headers.get("x-incidentgpt-actor")).toBe("operator@example.com");
     expect(init.method).toBe("GET");
     expect(init.redirect).toBe("manual");
-    expect(init.cache).toBe("no-store");
+    // Not fetch's `cache` option (unreliable on Cloudflare Workers, where this runs when hosted):
+    expect(init.cache).toBeUndefined();
+    expect(headers.get("cache-control")).toBe("no-cache");
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
@@ -226,6 +228,40 @@ describe("a live failure is reported as a failure -- never replaced with sample 
       expect(error.message).not.toContain(TOKEN);
       expect(JSON.stringify(error)).not.toContain(TOKEN);
     }
+  });
+});
+
+describe("when the machine behind the tunnel is off", () => {
+  // Cloudflare answers 530 (tunnel not connected), and the gateway 502/504 when the API is down.
+  it.each([502, 504, 530])(
+    "treats HTTP %i as an unreachable backend, not a generic error",
+    async (code) => {
+      const { client } = liveClient(
+        () => new Response("<html>Cloudflare Tunnel error</html>", { status: code }),
+      );
+      const error = await failureOf(client.listIncidents());
+      expect(error.kind).toBe("unreachable");
+      expect(error.status).toBe(code);
+      expect(error.message).toMatch(/not reachable/);
+      expect(error.message).not.toMatch(/cloudflare|html/i); // the body is never forwarded
+    },
+  );
+
+  it("still treats 503 (the API says its database is down) as an upstream error", async () => {
+    const { client } = liveClient(() => json({ detail: "backend unavailable" }, 503));
+    expect((await failureOf(client.listIncidents())).kind).toBe("upstream");
+  });
+
+  it("keeps 401 as a rejected credential, so a wrong gateway token is not shown as 'offline'", async () => {
+    const { client } = liveClient(() => json({ detail: "invalid or missing credentials" }, 401));
+    expect((await failureOf(client.listIncidents())).kind).toBe("unauthorized");
+  });
+
+  it("never answers with data, and the token is not in the message", async () => {
+    const { client } = liveClient(() => new Response("down", { status: 530 }));
+    const error = await failureOf(client.getStatus());
+    expect(JSON.stringify(error)).not.toContain(TOKEN);
+    expect(error.message).not.toContain("down");
   });
 });
 
