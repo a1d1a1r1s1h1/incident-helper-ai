@@ -19,3 +19,5 @@
 - The model cites evidence as `[log:ID]`; the UI verifies each id against real tool outputs and flags unknown ids as hallucinations.
 - Threads and messages are stored in the database per user; each thread has its own `/chat/$threadId` page.
 - tsconfig turns off exactOptionalPropertyTypes / noPropertyAccessFromIndexSignature / noImplicitReturns so the installed AI Elements components compile.
+- The external FastAPI backend is authoritative for incidents/RCA/telemetry/remediation; ops pages (`/dashboard`, `/incidents`, `/infrastructure`) render proposed types from `src/lib/incidentgpt/contracts.ts` via `useViewData`, which is the single integration point Claude Code replaces — so no competing backend logic lives here.
+- Fixtures (`src/lib/incidentgpt/fixtures.ts`) render only when demo mode is explicitly enabled (`VITE_INCIDENTGPT_FIXTURES` or `?fixtures=1`) and are always badged; live mode never falls back to them.

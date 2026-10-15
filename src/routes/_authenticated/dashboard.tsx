@@ -4,6 +4,7 @@ import { useViewData } from "@/lib/incidentgpt/data-mode";
 import { HealthDot, Meter, PageHeader, Panel, SeverityBadge, StatCard, StatusBadge, relTime } from "@/components/monitoring/primitives";
 import { TimeSeriesChart } from "@/components/monitoring/charts";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
+import { ServiceTable } from "@/components/monitoring/service-table";
 import type { Severity } from "@/lib/incidentgpt/contracts";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -75,25 +76,3 @@ function SevBreakdown({ c }: { c: Record<Severity, number> }) {
   return <span className="font-mono">{(Object.keys(c) as Severity[]).map((k) => `${k}:${c[k]}`).join("  ")}</span>;
 }
 
-export function ServiceTable({ services }: { services: { name: string; namespace: string; health: "healthy" | "degraded" | "down" | "unknown"; errorRate: number; p95Ms: number; rps: number }[] }) {
-  return (
-    <div className="-mx-4 overflow-x-auto">
-      <table className="w-full min-w-[520px] text-sm">
-        <thead className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-          <tr className="text-left"><th className="px-4 py-2 font-normal">Service</th><th className="font-normal">Status</th><th className="text-right font-normal">Error rate</th><th className="text-right font-normal">p95</th><th className="px-4 text-right font-normal">Req/s</th></tr>
-        </thead>
-        <tbody className="divide-y">
-          {services.map((s) => (
-            <tr key={s.name}>
-              <td className="px-4 py-2"><div>{s.name}</div><div className="font-mono text-[11px] text-muted-foreground">{s.namespace}</div></td>
-              <td><HealthDot health={s.health} label /></td>
-              <td className={`text-right font-mono tabular-nums ${s.errorRate > 5 ? "text-destructive" : ""}`}>{s.errorRate.toFixed(1)}%</td>
-              <td className="text-right font-mono tabular-nums">{s.p95Ms} ms</td>
-              <td className="px-4 text-right font-mono tabular-nums">{s.rps}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}

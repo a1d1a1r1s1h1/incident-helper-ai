@@ -4,7 +4,7 @@ import { useViewData } from "@/lib/incidentgpt/data-mode";
 import { HealthDot, Meter, PageHeader, Panel } from "@/components/monitoring/primitives";
 import { TopologyMap } from "@/components/monitoring/investigation";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
-import { ServiceTable } from "./dashboard";
+import { ServiceTable } from "@/components/monitoring/service-table";
 
 export const Route = createFileRoute("/_authenticated/infrastructure")({
   head: () => pageHead("Infrastructure", "Kubernetes clusters, node health, services and dependency topology."),
