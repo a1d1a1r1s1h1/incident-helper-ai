@@ -14,13 +14,183 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      clusters: {
+        Row: {
+          created_at: string
+          id: string
+          ingest_token: string
+          name: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          ingest_token?: string
+          name: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          ingest_token?: string
+          name?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      log_entries: {
+        Row: {
+          cluster_id: string
+          container: string | null
+          embedding: string | null
+          id: number
+          level: string
+          message: string
+          namespace: string | null
+          pod: string | null
+          ts: string
+          user_id: string
+        }
+        Insert: {
+          cluster_id: string
+          container?: string | null
+          embedding?: string | null
+          id?: never
+          level?: string
+          message: string
+          namespace?: string | null
+          pod?: string | null
+          ts?: string
+          user_id: string
+        }
+        Update: {
+          cluster_id?: string
+          container?: string | null
+          embedding?: string | null
+          id?: never
+          level?: string
+          message?: string
+          namespace?: string | null
+          pod?: string | null
+          ts?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "log_entries_cluster_id_fkey"
+            columns: ["cluster_id"]
+            isOneToOne: false
+            referencedRelation: "clusters"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      messages: {
+        Row: {
+          created_at: string
+          id: string
+          parts: Json
+          role: string
+          sdk_id: string
+          thread_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          parts: Json
+          role: string
+          sdk_id: string
+          thread_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          parts?: Json
+          role?: string
+          sdk_id?: string
+          thread_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "messages_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      threads: {
+        Row: {
+          cluster_id: string | null
+          created_at: string
+          id: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          cluster_id?: string | null
+          created_at?: string
+          id?: string
+          title?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          cluster_id?: string | null
+          created_at?: string
+          id?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "threads_cluster_id_fkey"
+            columns: ["cluster_id"]
+            isOneToOne: false
+            referencedRelation: "clusters"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      log_stats: {
+        Args: { p_cluster: string; p_since: string }
+        Returns: {
+          count: number
+          last_seen: string
+          level: string
+          namespace: string
+          pod: string
+        }[]
+      }
+      match_logs: {
+        Args: {
+          p_cluster: string
+          p_embedding: string
+          p_limit: number
+          p_since: string
+        }
+        Returns: {
+          container: string
+          id: number
+          level: string
+          message: string
+          namespace: string
+          pod: string
+          similarity: number
+          ts: string
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never
