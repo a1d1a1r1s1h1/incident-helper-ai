@@ -39,12 +39,16 @@ export function ResourceChart({ series, label }: { series: ResourceSeries; label
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between">
-        <span className="text-xs text-muted-foreground">{label} · cluster</span>
+        <span className="text-xs text-muted-foreground">{label} · average of nodes</span>
         <span className="font-mono text-lg tabular-nums">{latest ?? "—"}%</span>
       </div>
       <Lines data={series.cluster} keys={["cluster"]} unit="%" max={100} area />
-      <div className="text-xs text-muted-foreground">By node</div>
-      <Lines data={series.byNode} keys={series.nodes} unit="%" max={100} />
+      {series.nodes.length > 1 && (
+        <>
+          <div className="text-xs text-muted-foreground">By node</div>
+          <Lines data={series.byNode} keys={series.nodes} unit="%" max={100} />
+        </>
+      )}
       {series.pressure.length > 0 && (
         <p className="rounded border border-warning/40 bg-warning/10 px-2 py-1 font-mono text-[11px] text-warning">
           pressure: {series.pressure.join(", ")}

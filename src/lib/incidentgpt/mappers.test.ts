@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import detailJson from "./fixtures/incident-detail.json";
 import eventsJson from "./fixtures/incident-events.json";
+import infrastructureJson from "./fixtures/infrastructure.json";
 import listJson from "./fixtures/incidents.json";
+import metricsJson from "./fixtures/metrics-resources.json";
 import statusJson from "./fixtures/status.json";
 import {
   humanize,
@@ -11,12 +13,15 @@ import {
   toActivity,
   toDashboard,
   toPipeline,
+  toTelemetry,
   toTimeline,
 } from "./mappers";
 import {
   incidentDetailSchema,
   incidentEventListSchema,
   incidentListSchema,
+  infrastructureSchema,
+  resourceMetricsSchema,
   serviceStatusSchema,
 } from "./schemas";
 
@@ -26,6 +31,8 @@ const list = incidentListSchema.parse(listJson);
 const detail = incidentDetailSchema.parse(detailJson);
 const events = incidentEventListSchema.parse(eventsJson);
 const status = serviceStatusSchema.parse(statusJson);
+const infrastructure = infrastructureSchema.parse(infrastructureJson);
+const metrics = resourceMetricsSchema.parse(metricsJson);
 
 const activeItem = list.items.find((item) => item.state === "active")!;
 const pastItem = list.items.find((item) => item.state === "past")!;
@@ -306,7 +313,7 @@ describe("the dashboard", () => {
     expect(dashboard.recentIncidents.length).toBeLessThanOrEqual(5);
   });
 
-  it("does not make up telemetry: there is no cluster, node, service, resource or topology data", () => {
+  it("does not make up telemetry: with none given there is no cluster, node, resource or topology data", () => {
     expect(dashboard.telemetry).toBeNull();
   });
 
@@ -318,5 +325,135 @@ describe("the dashboard", () => {
 
   it("does not claim a database state it was not told", () => {
     expect(toDashboard(list, null, null).database).toBeNull();
+  });
+});
+
+describe("the cluster telemetry", () => {
+  const telemetry = toTelemetry(infrastructure, metrics)!;
+
+  it("is the dashboard's telemetry when it is given, and carries the namespace the topology covers", () => {
+    expect(toDashboard(list, status, null, telemetry).telemetry).toBe(telemetry);
+    expect(telemetry.namespace).toBe(infrastructure.namespace);
+    expect(telemetry.asOf).toBe(infrastructure.as_of);
+  });
+
+  it("draws the cluster line as the plain average of the nodes, to one decimal, never more precise", () => {
+    const series = telemetry.cpu!;
+    expect(series.cluster).toHaveLength(metrics.cpu!.points.length);
+    metrics.cpu!.points.forEach((point, index) => {
+      const values = Object.values(point.values);
+      const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+      expect(series.cluster[index]).toEqual({ t: point.t, cluster: Math.round(mean * 10) / 10 });
+    });
+  });
+
+  it("keeps each node's own values by time, under the node's name", () => {
+    const series = telemetry.memory!;
+    expect(series.nodes).toEqual(metrics.memory!.nodes);
+    expect(series.byNode[0]).toEqual({
+      t: metrics.memory!.points[0]!.t,
+      ...metrics.memory!.points[0]!.values,
+    });
+  });
+
+  it("maps the network series under the units the backend used", () => {
+    expect(telemetry.network!.points).toHaveLength(metrics.network!.length);
+    expect(telemetry.network!.points[0]).toEqual({
+      t: metrics.network![0]!.t,
+      rx: metrics.network![0]!.rx_mb_s,
+      tx: metrics.network![0]!.tx_mb_s,
+      errors: metrics.network![0]!.errors_per_s,
+    });
+  });
+
+  it("maps the Kubernetes counts, and adds no per-service health the backend does not have", () => {
+    expect(telemetry.kube).toEqual({
+      pods: infrastructure.kube!.pods,
+      nodes: {
+        ready: infrastructure.kube!.nodes.ready,
+        notReady: infrastructure.kube!.nodes.not_ready,
+      },
+      deployments: infrastructure.kube!.deployments,
+    });
+    expect(telemetry.kube).not.toHaveProperty("services");
+  });
+
+  it("maps the topology: workloads become services, edges keep their direction", () => {
+    const topology = telemetry.topology!;
+    expect(topology.nodes).toHaveLength(infrastructure.topology!.nodes.length);
+    for (const node of infrastructure.topology!.nodes) {
+      expect(topology.nodes.find((n) => n.id === node.id)).toEqual({
+        id: node.id,
+        kind: node.kind === "workload" ? "service" : "node",
+        name: node.name,
+        status: node.status,
+      });
+    }
+    expect(topology.edges).toEqual(
+      infrastructure.topology!.edges.map((e) => ({ from: e.source, to: e.target })),
+    );
+  });
+
+  it("lists the cluster under the name it was configured with, up while some node is ready", () => {
+    expect(telemetry.clusters).toEqual([{ name: infrastructure.cluster_name, available: true }]);
+    const allDown = toTelemetry(
+      { ...infrastructure, nodes: infrastructure.nodes!.map((n) => ({ ...n, ready: false })) },
+      metrics,
+    )!;
+    expect(allDown.clusters).toEqual([{ name: infrastructure.cluster_name, available: false }]);
+  });
+
+  it("lists no cluster when the backend has no name for it, rather than inventing one", () => {
+    expect(toTelemetry({ ...infrastructure, cluster_name: null }, metrics)!.clusters).toEqual([]);
+    expect(toTelemetry({ ...infrastructure, nodes: null }, metrics)!.clusters).toEqual([]);
+  });
+
+  it("names the nodes under pressure, and none when there is none", () => {
+    expect(telemetry.cpu!.pressure).toEqual([]);
+    const pressured = toTelemetry(
+      {
+        ...infrastructure,
+        nodes: infrastructure.nodes!.map((n, i) =>
+          i === 1 ? { ...n, pressure: ["DiskPressure"] } : n,
+        ),
+      },
+      metrics,
+    )!;
+    expect(pressured.cpu!.pressure).toEqual([infrastructure.nodes![1]!.name]);
+    expect(pressured.memory!.pressure).toEqual([infrastructure.nodes![1]!.name]);
+  });
+
+  it("leaves a part null when the backend could not read it, and keeps the parts it could", () => {
+    const partial = toTelemetry(
+      { ...infrastructure, topology: null, unavailable: ["topology"] },
+      { ...metrics, cpu: null, network: null, unavailable: ["cpu", "network"] },
+    )!;
+    expect(partial.topology).toBeNull();
+    expect(partial.cpu).toBeNull();
+    expect(partial.network).toBeNull();
+    expect(partial.memory).not.toBeNull();
+    expect(partial.kube).not.toBeNull();
+  });
+
+  it("works from one endpoint alone", () => {
+    const onlyInfrastructure = toTelemetry(infrastructure, null)!;
+    expect(onlyInfrastructure.kube).not.toBeNull();
+    expect(onlyInfrastructure.cpu).toBeNull();
+    const onlyMetrics = toTelemetry(null, metrics)!;
+    expect(onlyMetrics.cpu).not.toBeNull();
+    expect(onlyMetrics.kube).toBeNull();
+    expect(onlyMetrics.namespace).toBeNull();
+    expect(onlyMetrics.clusters).toEqual([]);
+    expect(onlyMetrics.asOf).toBe(metrics.as_of);
+  });
+
+  it("is null, not a page of empty panels, when there is nothing to show", () => {
+    expect(toTelemetry(null, null)).toBeNull();
+    expect(
+      toTelemetry(
+        { ...infrastructure, cluster_name: null, nodes: null, kube: null, topology: null },
+        { ...metrics, cpu: null, memory: null, network: null },
+      ),
+    ).toBeNull();
   });
 });

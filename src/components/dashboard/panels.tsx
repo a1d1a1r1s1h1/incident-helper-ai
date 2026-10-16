@@ -57,6 +57,8 @@ export function timeSince(iso: string, now = Date.now()) {
 
 export type SystemOverview = {
   status: HealthStatus;
+  /** What `status` is read from, shown under it, so "Healthy" is never taken to mean more than that. */
+  statusBasis?: string | null;
   /** "demo" = fixture mode: no backend is involved at all. */
   backend: "connected" | "demo";
   activeIncidents: number | null;
@@ -91,6 +93,7 @@ export function SystemHealthBar({ o }: { o: SystemOverview }) {
           <div>
             <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">System</div>
             <div className={cn("text-xl font-semibold", s.text)}>{s.label}</div>
+            {o.statusBasis && <div className="text-[11px] text-muted-foreground">{o.statusBasis}</div>}
           </div>
         </div>
         <Stat
@@ -217,10 +220,12 @@ export function KubeHealthPanel({ k }: { k: KubeHealth }) {
       { v: k.deployments.available, cls: "bg-success", label: "available" },
       { v: k.deployments.degraded, cls: "bg-warning", label: "degraded" },
     ] },
-    { name: "Services", parts: [
-      { v: k.services.healthy, cls: "bg-success", label: "healthy" },
-      { v: k.services.unhealthy, cls: "bg-destructive", label: "unhealthy" },
-    ] },
+    ...(k.services
+      ? [{ name: "Services", parts: [
+          { v: k.services.healthy, cls: "bg-success", label: "healthy" },
+          { v: k.services.unhealthy, cls: "bg-destructive", label: "unhealthy" },
+        ] }]
+      : []),
   ];
   return (
     <div className="space-y-4">
@@ -245,7 +250,7 @@ export function KubeHealthPanel({ k }: { k: KubeHealth }) {
 
 const KIND_ICON = { cluster: Boxes, node: Server, service: Network };
 
-export function TopologyPanel({ topology }: { topology: TelemetrySnapshot["topology"] }) {
+export function TopologyPanel({ topology }: { topology: NonNullable<TelemetrySnapshot["topology"]> }) {
   const byId = new Map(topology.nodes.map((n) => [n.id, n]));
   const children = (id: string) =>
     topology.edges.filter((e) => e.from === id).map((e) => byId.get(e.to)).filter((n): n is NonNullable<typeof n> => !!n);
@@ -263,7 +268,7 @@ export function TopologyPanel({ topology }: { topology: TelemetrySnapshot["topol
           <Icon className="size-3.5 text-muted-foreground" />
           <span className="font-mono text-xs">{n.name}</span>
           <span className="font-mono text-[10px] uppercase text-muted-foreground">{n.kind}</span>
-          <span className="ml-auto"><StatusDot status={n.status} /></span>
+          <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] uppercase text-muted-foreground"><StatusDot status={n.status} />{n.status}</span>
         </div>
         {children(n.id).length > 0 && <ul>{children(n.id).map((c) => render(c, depth + 1, next))}</ul>}
       </li>

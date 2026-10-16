@@ -203,7 +203,8 @@ export type KubeHealth = {
   pods: { running: number; pending: number; failed: number; restarting: number };
   nodes: { ready: number; notReady: number };
   deployments: { available: number; degraded: number };
-  services: { healthy: number; unhealthy: number };
+  /** Not provided by the backend: absent in live data. Demo data fills it. */
+  services?: { healthy: number; unhealthy: number };
 };
 
 export type InfraTopologyNode = {
@@ -217,12 +218,18 @@ export type InfraTopologyEdge = { from: string; to: string };
 
 export type TelemetrySnapshot = {
   asOf: string;
+  /** The namespace the workloads in `topology` belong to (the topology is not cluster-wide). */
+  namespace: string | null;
   clusters: { name: string; available: boolean }[];
-  cpu: ResourceSeries;
-  memory: ResourceSeries;
-  network: NetworkSeries;
-  kube: KubeHealth;
-  topology: { nodes: InfraTopologyNode[]; edges: InfraTopologyEdge[] };
+  /**
+   * Each part is `null` when the backend could not read it: that panel says "unavailable".
+   * Never zero or a default. Demo data fills all of them.
+   */
+  cpu: ResourceSeries | null;
+  memory: ResourceSeries | null;
+  network: NetworkSeries | null;
+  kube: KubeHealth | null;
+  topology: { nodes: InfraTopologyNode[]; edges: InfraTopologyEdge[] } | null;
 };
 
 /** One entry of the pipeline activity feed: a recorded event of a real incident. */

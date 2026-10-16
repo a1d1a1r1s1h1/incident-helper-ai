@@ -24,13 +24,15 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
+const NOT_READ = "The backend could not read this from Prometheus just now.";
+
 /**
- * The system status is only ever as good as the data behind it. The backend provides no
- * cluster telemetry, so without it the status is "unknown": it never claims "healthy" (or
- * "degraded") from incidents alone. Demo data supplies its own node and service statuses.
+ * The system status is only ever as good as the data behind it. It comes from the real node
+ * and workload statuses in the topology; without them it is "unknown". It never claims
+ * "healthy" (or "degraded") from incidents alone.
  */
 function systemStatus(d: DashboardSnapshot): HealthStatus {
-  const nodes = d.telemetry?.topology.nodes;
+  const nodes = d.telemetry?.topology?.nodes;
   if (!nodes) return "unknown";
   if (nodes.some((n) => n.status === "critical")) return "critical";
   if (nodes.some((n) => n.status === "degraded")) return "degraded";
@@ -43,6 +45,8 @@ function overviewOf(d: DashboardSnapshot, fetchedAt: string | null): SystemOverv
   const hasSeverity = d.recentIncidents.some((i) => i.severity !== null);
   return {
     status: systemStatus(d),
+    // The status says nothing about incidents: it is the readiness of the nodes and workloads only.
+    statusBasis: t?.topology ? "nodes & workloads" : null,
     backend: fetchedAt ? "connected" : "demo",
     activeIncidents: d.activeIncidents,
     pastIncidents: d.pastIncidents,
@@ -51,10 +55,11 @@ function overviewOf(d: DashboardSnapshot, fetchedAt: string | null): SystemOverv
     criticalIncidents: hasSeverity
       ? d.recentIncidents.filter((i) => i.state === "active" && i.severity === "sev1").length
       : null,
-    services: t ? t.kube.services : null,
-    clusters: t
-      ? { available: t.clusters.filter((c) => c.available).length, total: t.clusters.length }
-      : null,
+    services: t?.kube?.services ?? null,
+    clusters:
+      t && t.clusters.length > 0
+        ? { available: t.clusters.filter((c) => c.available).length, total: t.clusters.length }
+        : null,
     lastRefresh: fetchedAt ?? t?.asOf ?? null,
   };
 }
@@ -138,26 +143,34 @@ function DashboardBody({
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Panel title="CPU" demo={demo}>
-          {t ? (
+          {t?.cpu ? (
             <ResourceChart series={t.cpu} label="CPU" />
           ) : (
-            <Unavailable what="CPU utilization" />
+            <Unavailable what="CPU utilization" note={NOT_READ} />
           )}
         </Panel>
         <Panel title="Memory" demo={demo}>
-          {t ? (
+          {t?.memory ? (
             <ResourceChart series={t.memory} label="Memory" />
           ) : (
-            <Unavailable what="Memory utilization" />
+            <Unavailable what="Memory utilization" note={NOT_READ} />
           )}
         </Panel>
         <Panel title="Network" demo={demo} className="md:col-span-2 xl:col-span-1">
-          {t ? <NetworkChart series={t.network} /> : <Unavailable what="Network throughput" />}
+          {t?.network ? (
+            <NetworkChart series={t.network} />
+          ) : (
+            <Unavailable what="Network throughput" note={NOT_READ} />
+          )}
         </Panel>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Kubernetes health" demo={demo}>
-          {t ? <KubeHealthPanel k={t.kube} /> : <Unavailable what="Kubernetes health" />}
+          {t?.kube ? (
+            <KubeHealthPanel k={t.kube} />
+          ) : (
+            <Unavailable what="Kubernetes health" note={NOT_READ} />
+          )}
         </Panel>
         <Panel
           title="Infrastructure"
@@ -171,7 +184,11 @@ function DashboardBody({
             </Link>
           }
         >
-          {t ? <TopologyPanel topology={t.topology} /> : <Unavailable what="Cluster topology" />}
+          {t?.topology ? (
+            <TopologyPanel topology={t.topology} />
+          ) : (
+            <Unavailable what="Cluster topology" note={NOT_READ} />
+          )}
         </Panel>
       </div>
     </>

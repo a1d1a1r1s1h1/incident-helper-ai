@@ -30,6 +30,7 @@ function resource(base: number, spikeNode: number): TelemetrySnapshot["cpu"] {
 
 export const DEMO_TELEMETRY: TelemetrySnapshot = {
   asOf: ts(23),
+  namespace: "demo",
   clusters: [{ name: "kind-demo", available: true }],
   cpu: resource(42, -1),
   memory: resource(55, 1),

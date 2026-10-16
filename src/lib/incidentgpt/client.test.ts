@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createIncidentGptClient, IncidentGptError } from "./client.server";
 import detail from "./fixtures/incident-detail.json";
 import events from "./fixtures/incident-events.json";
+import infrastructure from "./fixtures/infrastructure.json";
 import incidents from "./fixtures/incidents.json";
+import metrics from "./fixtures/metrics-resources.json";
 import status from "./fixtures/status.json";
 
 const TOKEN = "t".repeat(48);
@@ -285,5 +287,73 @@ describe("there is no server-side fixture mode", () => {
     const { client, fetch } = liveClient(json({ detail: "nope" }, 404));
     expect((await failureOf(client.getIncident(unknown))).kind).toBe("not_found");
     expect(fetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the telemetry requests", () => {
+  const urlOf = (fetch: ReturnType<typeof fetchReturning>, call = 0) =>
+    (fetch.mock.calls[call] as unknown as [string])[0];
+
+  it("reads the infrastructure from its own route, with the token and the actor", async () => {
+    const { client, fetch } = liveClient(json(infrastructure));
+    const result = await client.getInfrastructure({ actor: "operator@example.com" });
+    expect(result.namespace).toBe(infrastructure.namespace);
+    expect(urlOf(fetch)).toBe("http://localhost:8000/api/v1/infrastructure");
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = new Headers(init.headers);
+    expect(headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(headers.get("x-incidentgpt-actor")).toBe("operator@example.com");
+    expect(init.method).toBe("GET");
+    expect(init.redirect).toBe("manual");
+  });
+
+  it("reads the resource metrics for 30 minutes unless asked otherwise", async () => {
+    const { client, fetch } = liveClient(json(metrics));
+    const result = await client.getResourceMetrics();
+    expect(result.cpu?.nodes.length).toBeGreaterThan(0);
+    expect(urlOf(fetch)).toBe("http://localhost:8000/api/v1/metrics/resources?minutes=30");
+  });
+
+  it("keeps the window inside what the backend and the gateway accept", async () => {
+    const { client, fetch } = liveClient(json(metrics));
+    const asked = [0, -5, 1000, 2.9, Number.NaN, Number.POSITIVE_INFINITY];
+    for (const minutes of asked) await client.getResourceMetrics({ minutes });
+    expect(asked.map((_, call) => urlOf(fetch, call).split("minutes=")[1])).toEqual([
+      "1",
+      "1",
+      "180",
+      "2",
+      "30",
+      "30",
+    ]);
+  });
+
+  it("reports an unreachable backend or a bad body as a failure, never as data", async () => {
+    const down = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const unreachable = createIncidentGptClient({
+      env: LIVE,
+      fetch: down as unknown as typeof globalThis.fetch,
+    });
+    await expect(unreachable.getInfrastructure()).rejects.toMatchObject({ kind: "unreachable" });
+    await expect(unreachable.getResourceMetrics()).rejects.toMatchObject({ kind: "unreachable" });
+
+    const { client: wrong } = liveClient(json({ not: "the contract" }));
+    expect((await failureOf(wrong.getInfrastructure())).kind).toBe("bad_response");
+    expect((await failureOf(wrong.getResourceMetrics())).kind).toBe("bad_response");
+  });
+
+  it("treats a tunnel that is down (Cloudflare 530) as unreachable, with no data", async () => {
+    const { client } = liveClient(() => new Response("<html>error 1033</html>", { status: 530 }));
+    expect((await failureOf(client.getInfrastructure())).kind).toBe("unreachable");
+    expect((await failureOf(client.getResourceMetrics())).kind).toBe("unreachable");
+  });
+
+  it("is not configured with nothing set, and makes no request", async () => {
+    const { client, fetch } = liveClient(json(infrastructure), {});
+    expect((await failureOf(client.getInfrastructure())).kind).toBe("not_configured");
+    expect((await failureOf(client.getResourceMetrics())).kind).toBe("not_configured");
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

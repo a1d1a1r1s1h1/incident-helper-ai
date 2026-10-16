@@ -1,0 +1,103 @@
+{
+  "as_of": "2026-10-16T00:08:27.877224Z",
+  "namespace": "demo",
+  "cluster_name": "incidentgpt",
+  "nodes": [
+    {
+      "name": "incidentgpt-control-plane",
+      "ready": true,
+      "pressure": []
+    },
+    {
+      "name": "incidentgpt-worker",
+      "ready": true,
+      "pressure": []
+    },
+    {
+      "name": "incidentgpt-worker2",
+      "ready": true,
+      "pressure": []
+    }
+  ],
+  "kube": {
+    "pods": {
+      "running": 40,
+      "pending": 0,
+      "failed": 0,
+      "restarting": 0
+    },
+    "nodes": {
+      "ready": 3,
+      "not_ready": 0
+    },
+    "deployments": {
+      "available": 15,
+      "degraded": 0
+    }
+  },
+  "topology": {
+    "nodes": [
+      {
+        "id": "node:incidentgpt-control-plane",
+        "kind": "node",
+        "name": "incidentgpt-control-plane",
+        "status": "healthy"
+      },
+      {
+        "id": "node:incidentgpt-worker",
+        "kind": "node",
+        "name": "incidentgpt-worker",
+        "status": "healthy"
+      },
+      {
+        "id": "node:incidentgpt-worker2",
+        "kind": "node",
+        "name": "incidentgpt-worker2",
+        "status": "healthy"
+      },
+      {
+        "id": "workload:checkout",
+        "kind": "workload",
+        "name": "checkout",
+        "status": "healthy"
+      },
+      {
+        "id": "workload:inventory",
+        "kind": "workload",
+        "name": "inventory",
+        "status": "healthy"
+      },
+      {
+        "id": "workload:loadgen",
+        "kind": "workload",
+        "name": "loadgen",
+        "status": "healthy"
+      },
+      {
+        "id": "workload:payment",
+        "kind": "workload",
+        "name": "payment",
+        "status": "healthy"
+      }
+    ],
+    "edges": [
+      {
+        "source": "node:incidentgpt-worker",
+        "target": "workload:checkout"
+      },
+      {
+        "source": "node:incidentgpt-worker",
+        "target": "workload:inventory"
+      },
+      {
+        "source": "node:incidentgpt-worker",
+        "target": "workload:loadgen"
+      },
+      {
+        "source": "node:incidentgpt-worker",
+        "target": "workload:payment"
+      }
+    ]
+  },
+  "unavailable": []
+}

@@ -40,6 +40,12 @@ export async function respond<T>(call: (client: Client) => Promise<T>): Promise<
 
 export const getStatus = () => respond((client) => client.getStatus());
 
+export const getInfrastructure = (actor: string) =>
+  respond((client) => client.getInfrastructure({ actor }));
+
+export const getResourceMetrics = (options: { minutes?: number }, actor: string) =>
+  respond((client) => client.getResourceMetrics({ ...options, actor }));
+
 export const listIncidents = (options: Omit<ListOptions, "actor">, actor: string) =>
   respond((client) => client.listIncidents({ ...options, actor }));
 

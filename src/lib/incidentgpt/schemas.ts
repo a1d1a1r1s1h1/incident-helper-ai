@@ -128,12 +128,81 @@ export const serviceStatusSchema = z.object({
   database: z.enum(["ok", "unavailable"]),
 });
 
+// --- infrastructure and resource metrics (read from Prometheus by the backend) -------------
+// Every optional part is nullable on purpose: null means the backend could not read it (and
+// names it in `unavailable`). It is never a zero or a default, so the UI says "unavailable".
+
+export const nodeHealthSchema = z.object({
+  name: z.string(),
+  ready: z.boolean(),
+  pressure: z.array(z.string()),
+});
+
+export const kubeHealthSchema = z.object({
+  pods: z.object({
+    running: z.number(),
+    pending: z.number(),
+    failed: z.number(),
+    restarting: z.number(),
+  }),
+  nodes: z.object({ ready: z.number(), not_ready: z.number() }),
+  deployments: z.object({ available: z.number(), degraded: z.number() }),
+});
+
+export const topologySchema = z.object({
+  nodes: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(["node", "workload"]),
+      name: z.string(),
+      status: z.enum(["healthy", "degraded", "critical", "unknown"]),
+    }),
+  ),
+  edges: z.array(z.object({ source: z.string(), target: z.string() })),
+});
+
+export const infrastructureSchema = z.object({
+  as_of: z.string(),
+  namespace: z.string(),
+  cluster_name: z.string().nullable(),
+  nodes: z.array(nodeHealthSchema).nullable(),
+  kube: kubeHealthSchema.nullable(),
+  topology: topologySchema.nullable(),
+  unavailable: z.array(z.string()),
+});
+
+export const nodeSeriesSchema = z.object({
+  nodes: z.array(z.string()),
+  points: z.array(z.object({ t: z.string(), values: z.record(z.string(), z.number()) })),
+});
+
+export const resourceMetricsSchema = z.object({
+  as_of: z.string(),
+  minutes: z.number(),
+  step_seconds: z.number(),
+  cpu: nodeSeriesSchema.nullable(),
+  memory: nodeSeriesSchema.nullable(),
+  network: z
+    .array(
+      z.object({
+        t: z.string(),
+        rx_mb_s: z.number(),
+        tx_mb_s: z.number(),
+        errors_per_s: z.number(),
+      }),
+    )
+    .nullable(),
+  unavailable: z.array(z.string()),
+});
+
 export type IncidentSummary = z.infer<typeof incidentSummarySchema>;
 export type IncidentList = z.infer<typeof incidentListSchema>;
 export type IncidentDetail = z.infer<typeof incidentDetailSchema>;
 export type IncidentEvent = z.infer<typeof incidentEventSchema>;
 export type IncidentEventList = z.infer<typeof incidentEventListSchema>;
 export type ServiceStatus = z.infer<typeof serviceStatusSchema>;
+export type Infrastructure = z.infer<typeof infrastructureSchema>;
+export type ResourceMetrics = z.infer<typeof resourceMetricsSchema>;
 
 export type ApiFailureKind =
   | "not_configured"

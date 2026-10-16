@@ -24,10 +24,14 @@ import {
   type IncidentDetail,
   type IncidentEventList,
   type IncidentList,
+  type Infrastructure,
+  type ResourceMetrics,
   type ServiceStatus,
   incidentDetailSchema,
   incidentEventListSchema,
   incidentListSchema,
+  infrastructureSchema,
+  resourceMetricsSchema,
   serviceStatusSchema,
   UUID_PATTERN,
 } from "./schemas";
@@ -216,6 +220,25 @@ export function createIncidentGptClient(
   return {
     async getStatus(): Promise<ServiceStatus> {
       return live(resolveLive(env), "/api/v1/status", serviceStatusSchema);
+    },
+
+    async getInfrastructure(opts: { actor?: string } = {}): Promise<Infrastructure> {
+      return live(resolveLive(env), "/api/v1/infrastructure", infrastructureSchema, opts.actor);
+    },
+
+    async getResourceMetrics(
+      opts: { minutes?: number; actor?: string } = {},
+    ): Promise<ResourceMetrics> {
+      // The window is 1-180 minutes (the backend's and the gateway's limit); anything else,
+      // including NaN, is brought into range rather than sent.
+      const asked = Number.isFinite(opts.minutes) ? Math.trunc(opts.minutes!) : 30;
+      const minutes = Math.min(180, Math.max(1, asked));
+      return live(
+        resolveLive(env),
+        `/api/v1/metrics/resources?minutes=${minutes}`,
+        resourceMetricsSchema,
+        opts.actor,
+      );
     },
 
     async listIncidents(opts: ListOptions = {}): Promise<IncidentList> {

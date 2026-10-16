@@ -20,6 +20,8 @@ import {
   type IncidentDetail,
   type IncidentEventList,
   type IncidentList,
+  type Infrastructure,
+  type ResourceMetrics,
   type ServiceStatus,
 } from "./schemas";
 
@@ -36,6 +38,23 @@ export const getStatusFn = createServerFn({ method: "POST" })
   .handler(async (): Promise<ApiResult<ServiceStatus>> => {
     const { getStatus } = await import("./incidents.server");
     return getStatus();
+  });
+
+export const getInfrastructureFn = createServerFn({ method: "POST" })
+  .middleware([requireOperator])
+  .handler(async ({ context }): Promise<ApiResult<Infrastructure>> => {
+    const { getInfrastructure } = await import("./incidents.server");
+    return getInfrastructure(context.operatorEmail);
+  });
+
+export const getResourceMetricsFn = createServerFn({ method: "POST" })
+  .middleware([requireOperator])
+  .inputValidator((d: unknown) =>
+    z.object({ minutes: z.number().int().min(1).max(180).default(30) }).parse(d ?? {}),
+  )
+  .handler(async ({ data, context }): Promise<ApiResult<ResourceMetrics>> => {
+    const { getResourceMetrics } = await import("./incidents.server");
+    return getResourceMetrics({ minutes: data.minutes }, context.operatorEmail);
   });
 
 export const listIncidentsFn = createServerFn({ method: "POST" })

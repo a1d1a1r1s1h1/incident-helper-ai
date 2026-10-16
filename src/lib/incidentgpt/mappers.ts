@@ -19,6 +19,10 @@
 import type {
   ActivityEvent,
   DashboardSnapshot,
+  InfraTopologyNode,
+  NetworkSeries,
+  ResourceSeries,
+  TelemetrySnapshot,
   Evidence,
   Hypothesis,
   IncidentDetail,
@@ -30,6 +34,8 @@ import type {
 } from "./contracts";
 import { formatValue } from "./format";
 import type {
+  Infrastructure as ApiInfrastructure,
+  ResourceMetrics as ApiResourceMetrics,
   IncidentDetail as ApiIncidentDetail,
   IncidentEventList as ApiEventList,
   IncidentList as ApiIncidentList,
@@ -309,6 +315,7 @@ export function toDashboard(
   list: ApiIncidentList,
   status: ServiceStatus | null,
   activity: ActivityEvent[] | null,
+  telemetry: TelemetrySnapshot | null = null,
 ): DashboardSnapshot {
   return {
     activeIncidents: list.counts.active,
@@ -316,7 +323,105 @@ export function toDashboard(
     activeWindowMinutes: list.active_window_minutes,
     recentIncidents: list.items.slice(0, 5).map(toIncidentSummary),
     activity,
-    telemetry: null,
+    telemetry,
     database: status?.database ?? null,
+  };
+}
+
+// --- infrastructure and resource metrics ----------------------------------------------------
+
+type ApiNodeSeries = NonNullable<ApiResourceMetrics["cpu"]>;
+
+/** One chart's data: a cluster line (the plain average of the node values at each time) plus per node. */
+function toResourceSeries(series: ApiNodeSeries, pressure: string[]): ResourceSeries {
+  return {
+    nodes: series.nodes,
+    pressure,
+    byNode: series.points.map((point) => ({ t: point.t, ...point.values })),
+    cluster: series.points.map((point) => {
+      const values = Object.values(point.values);
+      const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+      return { t: point.t, cluster: Math.round(mean * 10) / 10 };
+    }),
+  };
+}
+
+const TOPOLOGY_KIND: Record<"node" | "workload", InfraTopologyNode["kind"]> = {
+  node: "node",
+  workload: "service",
+};
+
+/**
+ * Cluster telemetry for the dashboard and infrastructure pages, from the backend's two
+ * Prometheus-backed endpoints. Either may be missing (its call failed) and each part of either
+ * may be null (the backend could not read it): a missing part stays null, so its panel says
+ * "unavailable". `null` overall when there is nothing at all, so no empty panels pretend to be data.
+ */
+export function toTelemetry(
+  infrastructure: ApiInfrastructure | null,
+  metrics: ApiResourceMetrics | null,
+): TelemetrySnapshot | null {
+  const pressure = (infrastructure?.nodes ?? [])
+    .filter((n) => n.pressure.length > 0)
+    .map((n) => n.name);
+  const cpu = metrics?.cpu ? toResourceSeries(metrics.cpu, pressure) : null;
+  const memory = metrics?.memory ? toResourceSeries(metrics.memory, pressure) : null;
+  const network: NetworkSeries | null = metrics?.network
+    ? {
+        points: metrics.network.map((p) => ({
+          t: p.t,
+          rx: p.rx_mb_s,
+          tx: p.tx_mb_s,
+          errors: p.errors_per_s,
+        })),
+      }
+    : null;
+  const kube = infrastructure?.kube
+    ? {
+        pods: infrastructure.kube.pods,
+        nodes: {
+          ready: infrastructure.kube.nodes.ready,
+          notReady: infrastructure.kube.nodes.not_ready,
+        },
+        deployments: infrastructure.kube.deployments,
+        // The backend has no per-service health: left out rather than guessed.
+      }
+    : null;
+  const topology = infrastructure?.topology
+    ? {
+        nodes: infrastructure.topology.nodes.map((node) => ({
+          id: node.id,
+          kind: TOPOLOGY_KIND[node.kind],
+          name: node.name,
+          status: node.status,
+        })),
+        edges: infrastructure.topology.edges.map((edge) => ({
+          from: edge.source,
+          to: edge.target,
+        })),
+      }
+    : null;
+  // Kubernetes does not report its own name; it comes from configuration, so a cluster is only
+  // listed when the backend was told one, and it is "up" only if some node is ready.
+  const clusters =
+    infrastructure?.cluster_name && infrastructure.nodes
+      ? [
+          {
+            name: infrastructure.cluster_name,
+            available: infrastructure.nodes.some((n) => n.ready),
+          },
+        ]
+      : [];
+
+  if (!cpu && !memory && !network && !kube && !topology) return null;
+  return {
+    asOf: infrastructure?.as_of ?? metrics?.as_of ?? new Date(0).toISOString(),
+    namespace: infrastructure?.namespace ?? null,
+    clusters,
+    cpu,
+    memory,
+    network,
+    kube,
+    topology,
   };
 }

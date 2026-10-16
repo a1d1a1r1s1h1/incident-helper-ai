@@ -14,6 +14,13 @@ import { createIncidentGptClient } from "@/lib/incidentgpt/client.server";
 // data is exactly what an operator's request would fetch. It does not exercise sign-in or
 // the operator gate (unit-tested separately); it proves the part after them.
 const enabled = process.env.INCIDENTGPT_LIVE_TEST === "1";
+
+// recharts' ResponsiveContainer needs ResizeObserver, which jsdom does not have.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -40,6 +47,9 @@ vi.mock("@/lib/incidentgpt/incidents.functions", async () => {
       server.getIncident(data.incidentId, actor),
     listIncidentEventsFn: ({ data }: { data: { incidentId: string; after: number } }) =>
       server.listIncidentEvents(data.incidentId, { after: data.after }, actor),
+    getInfrastructureFn: () => server.getInfrastructure(actor),
+    getResourceMetricsFn: ({ data }: { data: { minutes: number } }) =>
+      server.getResourceMetrics({ minutes: data.minutes }, actor),
   };
 });
 
@@ -129,8 +139,17 @@ describe.skipIf(!enabled)("Lovable's pages rendering the live FastAPI backend", 
     );
     expect(screen.getByText(new RegExp(`^${oracle.counts.past} past`))).toBeTruthy();
     expect(screen.getByText(/db ok/)).toBeTruthy(); // the backend's database
-    // No telemetry from the backend: the status is unknown, never invented.
-    expect(screen.getByText("System").nextElementSibling?.textContent).toBe("Unknown");
+    // The system status comes from the cluster's own node and workload statuses, or is Unknown.
+    const infrastructure = await api.getInfrastructure();
+    const statuses = infrastructure.topology?.nodes.map((n) => n.status);
+    const expected = !statuses
+      ? "Unknown"
+      : statuses.includes("critical")
+        ? "Critical"
+        : statuses.includes("degraded")
+          ? "Degraded"
+          : "Healthy";
+    expect(screen.getByText("System").nextElementSibling?.textContent).toBe(expected);
     expect(container.textContent).not.toMatch(/resolved|mitigated|demo data/i);
     const latestActive = oracle.items.find((item) => item.state === "active");
     if (latestActive) {
@@ -139,8 +158,37 @@ describe.skipIf(!enabled)("Lovable's pages rendering the live FastAPI backend", 
       expect(events.items.at(0)?.event_type).toBe("detected");
     }
     console.log(
-      `[live] dashboard rendered counts active=${oracle.counts.active} past=${oracle.counts.past}` +
+      `[live] dashboard system status ${expected}; ` +
+        `dashboard rendered counts active=${oracle.counts.active} past=${oracle.counts.past}` +
         `${latestActive ? ` and the activity of ${latestActive.incident_id}` : ""}`,
+    );
+  });
+
+  it("the infrastructure page shows the cluster's own nodes, workloads, health counts and series", async () => {
+    const infrastructure = await api.getInfrastructure();
+    const metrics = await api.getResourceMetrics({ minutes: 30 });
+    const { container } = await show("@/routes/_authenticated/infrastructure");
+    await screen.findByText(/live · updated/i, {}, { timeout: 15_000 });
+
+    if (infrastructure.topology) {
+      for (const node of infrastructure.topology.nodes) {
+        expect(screen.getAllByText(node.name).length).toBeGreaterThan(0);
+      }
+    } else {
+      expect(screen.getAllByText("Cluster topology").length).toBeGreaterThan(0);
+    }
+    if (infrastructure.kube) {
+      expect(await screen.findByText(`${infrastructure.kube.pods.running} running`)).toBeTruthy();
+      expect(screen.getByText(`${infrastructure.kube.nodes.ready} ready`)).toBeTruthy();
+    }
+    // A chart is drawn only where the backend gave a series; otherwise the panel says so.
+    const charts = [metrics.cpu, metrics.memory].filter(Boolean).length;
+    expect(screen.queryAllByText(/average of nodes/)).toHaveLength(charts);
+    expect(container.textContent).not.toMatch(/demo data|kind-demo|38 running/i);
+    console.log(
+      `[live] infrastructure rendered ${infrastructure.topology?.nodes.length ?? 0} topology nodes, ` +
+        `kube=${infrastructure.kube ? "yes" : "unavailable"}, cpu=${metrics.cpu ? "yes" : "unavailable"}, ` +
+        `memory=${metrics.memory ? "yes" : "unavailable"}, network=${metrics.network ? "yes" : "unavailable"}`,
     );
   });
 });
