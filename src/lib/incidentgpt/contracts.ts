@@ -99,6 +99,37 @@ export interface PipelineStage {
   durationMs?: number | null;
 }
 
+/**
+ * The investigation graph: every stage of the backend's pipeline, each carrying what really
+ * happened to THIS incident. The status words are load-bearing -- collapsing any two would
+ * let the picture claim work that never happened:
+ *
+ *   complete     ran, and produced something
+ *   empty        ran, and produced nothing
+ *   pending      has not run yet, but will
+ *   abstained    ran, and declined to conclude
+ *   unavailable  not built, or not visible through the read-only API (never "coming next")
+ */
+export type GraphStatus = "complete" | "empty" | "pending" | "abstained" | "unavailable";
+export type GraphGroup = "detect" | "telemetry" | "context" | "correlate" | "reason" | "remediate";
+export interface GraphNode {
+  id: string;
+  title: string;
+  group: GraphGroup;
+  /** Position on the canvas, in grid cells (the view turns these into pixels). */
+  column: number;
+  row: number;
+  status: GraphStatus;
+  /** Facts about this incident only, each from a real field. Never a placeholder number. */
+  lines: string[];
+  /** The furthest stage that actually produced something: where attention belongs. */
+  current: boolean;
+}
+export interface PipelineGraph {
+  nodes: GraphNode[];
+  edges: { from: string; to: string }[];
+}
+
 export interface TopologyNode {
   id: string;
   label: string;
@@ -154,6 +185,8 @@ export interface IncidentDetail extends IncidentSummary {
   fingerprint: string;
   scope: IncidentScope | null;
   pipeline: PipelineStage[];
+  /** The investigation graph (the console's "workspace" view), built from this incident's own data. */
+  graph: PipelineGraph;
   /** `null` when the event timeline could not be loaded (the rest of the incident still shows). */
   timeline: TimelineEvent[] | null;
   evidence: Evidence[];

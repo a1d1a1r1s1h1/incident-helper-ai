@@ -123,6 +123,22 @@ describe.skipIf(!enabled)("Lovable's pages rendering the live FastAPI backend", 
     }
     if (oracle.snapshot)
       expect(container.textContent).toContain(oracle.snapshot.evidence_snapshot_id);
+    // The investigation graph draws this incident's own stages from the API's own data.
+    const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+    expect(region.querySelectorAll("[data-node]")).toHaveLength(18);
+    expect(region.querySelector('[data-node="incident_scope"]')?.textContent ?? "").toContain(
+      oracle.scope?.pod ?? "not yet resolved",
+    );
+    const top = oracle.correlation?.top_category;
+    const diagnosis = region.querySelector('[data-node="diagnosis"]');
+    expect(diagnosis?.getAttribute("data-status")).toBe(
+      !oracle.correlation ? "pending" : top ? "complete" : "abstained",
+    );
+    for (const id of ["remediation_plan", "approval", "execute", "verify"]) {
+      expect(region.querySelector(`[data-node="${id}"]`)?.getAttribute("data-status")).toBe(
+        "unavailable",
+      );
+    }
     expect(container.textContent).not.toMatch(/resolved|mitigated|demo data/i);
     expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
     console.log(

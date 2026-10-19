@@ -51,7 +51,7 @@ export function HypothesesCard({ output }: { output: unknown }) {
   const list = (output as { hypotheses?: Hyp[] })?.hypotheses ?? [];
   if (list.length === 0) return null;
   return (
-    <div className="rounded-lg border bg-card p-4">
+    <div className="hud-panel rounded-lg border bg-card p-4">
       <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Rule-ranked hypotheses</div>
       <ol className="mt-3 space-y-2">
         {list.slice(0, 5).map((h, i) => (

@@ -139,7 +139,7 @@ function IncidentTable({ rows }: { rows: IncidentSummary[] }) {
           }
         />
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
+        <div className="hud-panel overflow-x-auto rounded-lg border bg-card">
           <table className="w-full min-w-[760px] text-sm">
             <thead className="border-b font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
               <tr className="text-left">

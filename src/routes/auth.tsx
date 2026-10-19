@@ -7,7 +7,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import logo from "@/assets/logo.png";
+import { BrandMark } from "@/components/monitoring/primitives";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -64,12 +64,14 @@ function AuthPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="relative flex min-h-screen items-center justify-center px-4">
       <div className="pointer-events-none absolute inset-0 bg-signal" />
-      <div className="relative w-full max-w-sm rounded-xl border bg-card p-8">
+      <div className="hud-panel relative w-full max-w-sm rounded-xl border bg-card p-8">
         <div className="flex items-center gap-2">
-          <img src={logo} alt="" width={28} height={28} className="size-7" />
-          <span className="font-semibold">incidentGPT</span>
+          <BrandMark />
+          <span className="text-sm font-bold uppercase tracking-[0.28em]">
+            Incident<span className="text-primary">GPT</span>
+          </span>
         </div>
         <h1 className="mt-6 text-2xl font-bold">{mode === "signin" ? "Welcome back" : "Create account"}</h1>
         <form onSubmit={submit} className="mt-6 space-y-4">

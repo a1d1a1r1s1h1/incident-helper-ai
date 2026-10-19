@@ -32,7 +32,8 @@ import type {
   PipelineStage,
   TimelineEvent,
 } from "./contracts";
-import { formatValue } from "./format";
+import { formatValue, humanize } from "./format";
+import { buildPipelineGraph, graphSourceOf } from "./pipeline-graph";
 import type {
   Infrastructure as ApiInfrastructure,
   ResourceMetrics as ApiResourceMetrics,
@@ -43,11 +44,7 @@ import type {
   ServiceStatus,
 } from "./schemas";
 
-/** "latency_degradation" -> "Latency degradation". */
-export function humanize(snake: string): string {
-  const spaced = snake.replace(/_/g, " ").trim();
-  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : spaced;
-}
+export { humanize };
 
 // The backend's fingerprint is "namespace:workload:failure_family:time_bucket"
 // (triage.py documents it and derives failure_family from the same split).
@@ -269,6 +266,7 @@ export function toIncidentDetail(
     fingerprint: api.summary.fingerprint,
     scope,
     pipeline: toPipeline(api.summary.pipeline_stage, api.summary.state),
+    graph: buildPipelineGraph(graphSourceOf(api)),
     timeline: events ? toTimeline(events) : null,
     evidence: toEvidence(api),
     hypotheses: toHypotheses(api),

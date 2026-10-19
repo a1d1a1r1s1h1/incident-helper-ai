@@ -20,6 +20,7 @@ import {
   Timeline,
   TopologyMap,
 } from "@/components/monitoring/investigation";
+import { PipelineGraphView } from "@/components/monitoring/pipeline-graph";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
 
 export const Route = createFileRoute("/_authenticated/incidents/$id")({
@@ -91,6 +92,15 @@ function Investigation() {
 
               <Panel title="Diagnosis pipeline" demo={demo}>
                 <PipelineStepper stages={d.pipeline} />
+              </Panel>
+
+              <Panel title="Investigation graph" demo={demo}>
+                <PipelineGraphView graph={d.graph} />
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Where this incident got to in the backend's pipeline. Each stage shows only what
+                  the backend recorded for it; stages the read-only API does not expose are marked
+                  unavailable, never estimated.
+                </p>
               </Panel>
 
               <div className="grid gap-4 lg:grid-cols-3">

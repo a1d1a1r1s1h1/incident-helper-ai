@@ -6,6 +6,12 @@ export function formatUtc(iso: string): string {
   return match ? `${match[1]} ${match[2]} UTC` : iso;
 }
 
+/** "latency_degradation" -> "Latency degradation". */
+export function humanize(snake: string): string {
+  const spaced = snake.replace(/_/g, " ").trim();
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : spaced;
+}
+
 /** A score as the console shows it: two decimals. */
 export function formatScore(score: number): string {
   return score.toFixed(2);

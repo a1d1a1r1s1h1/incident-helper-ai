@@ -105,7 +105,7 @@ function ClustersPage() {
 
         <div className="mt-8 space-y-6">
           {clusters.data?.map((c) => (
-            <div key={c.id} className="rounded-lg border bg-card p-5">
+            <div key={c.id} className="hud-panel rounded-lg border bg-card p-5">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="font-semibold">{c.name}</h2>

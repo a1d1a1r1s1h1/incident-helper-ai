@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Activity, FileSearch, Siren, Terminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import logo from "@/assets/logo.png";
+import { BrandMark } from "@/components/monitoring/primitives";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -26,13 +26,15 @@ const features = [
 
 function Index() {
   return (
-    <div className="relative min-h-screen overflow-hidden bg-background">
+    <div className="relative min-h-screen overflow-hidden">
       <div className="pointer-events-none absolute inset-0 grid-bg opacity-30 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]" />
       <div className="pointer-events-none absolute inset-0 bg-signal" />
       <header className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
         <div className="flex items-center gap-2">
-          <img src={logo} alt="incidentGPT" width={32} height={32} className="size-8" />
-          <span className="font-semibold tracking-tight">incidentGPT</span>
+          <BrandMark />
+          <span className="text-sm font-bold uppercase tracking-[0.28em]">
+            Incident<span className="text-primary">GPT</span>
+          </span>
         </div>
         <Button asChild variant="ghost"><Link to="/auth">Sign in</Link></Button>
       </header>

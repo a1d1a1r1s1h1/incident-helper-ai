@@ -7,6 +7,7 @@ import type {
   TelemetrySnapshot, TopologyGraph,
 } from "./contracts";
 import { DEMO_TELEMETRY } from "./demo-telemetry";
+import { buildPipelineGraph } from "./pipeline-graph";
 
 const BASE = Date.parse("2026-10-15T14:00:00Z");
 const iso = (minAgo: number) => new Date(BASE - minAgo * 60000).toISOString();
@@ -66,6 +67,31 @@ const detail: IncidentDetail = {
     { id: "remediating", label: "Remediating", status: "pending", durationMs: null },
     { id: "verifying", label: "Verifying", status: "pending", durationMs: null },
   ],
+  // Simulated like the rest of this file, and shown under the "Demo data" label.
+  graph: buildPipelineGraph({
+    family: "oom",
+    fingerprint: "demo:payments-api:oom:0",
+    scope: {
+      pod: "payments-api-7d9c",
+      node: "ip-10-0-14-46",
+      upstream: ["checkout-web"],
+      downstream: ["postgres-payments", "card-processor"],
+    },
+    featureCount: 5,
+    enrichmentTicks: 2,
+    sources: { metricQueries: 2, pods: 3, hasLogs: true, traces: 1, k8sEvents: 1 },
+    correlation: {
+      hypotheses: [
+        { category: "memory_regression", score: 0.86 },
+        { category: "connection_leak", score: 0.71 },
+        { category: "upstream_latency", score: 0.12 },
+      ],
+      version: "demo",
+      threshold: 0.35,
+      topCategory: "memory_regression",
+      topScore: 0.86,
+    },
+  }),
   timeline: [
     { id: "t1", at: iso(44), kind: "deploy", title: "Deploy payments-api v2.14.0 (a91f3e2)", severity: "info" },
     { id: "t2", at: iso(39), kind: "k8s_event", title: "payments-api-7d9c OOMKilled", detail: "Container exceeded 1Gi limit", severity: "error" },

@@ -86,7 +86,7 @@ export function SystemHealthBar({ o }: { o: SystemOverview }) {
   const s = STATUS_STYLE[o.status];
   const dash = "—";
   return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card">
+    <section className="hud-panel overflow-hidden rounded-lg border border-border bg-card">
       <div className="grid grid-cols-2 divide-border sm:grid-cols-3 lg:grid-cols-6 lg:divide-x [&>*]:border-b [&>*]:border-border lg:[&>*]:border-b-0">
         <div className="col-span-2 flex items-center gap-3 px-4 py-3 sm:col-span-3 lg:col-span-1">
           <StatusDot status={o.status} pulse={o.status !== "healthy" && o.status !== "unknown"} />

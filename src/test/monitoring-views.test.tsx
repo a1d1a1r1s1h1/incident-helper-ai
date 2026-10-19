@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentType, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
@@ -275,6 +275,71 @@ describe("one incident, with real backend data", () => {
     );
     expect(screen.getByText(/No AI explanation supplied by the backend/)).toBeTruthy();
     expect(screen.getByText("n/a")).toBeTruthy(); // severity
+  });
+
+  it("opens on the investigation graph: every pipeline stage, each with this incident's own state", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+    const nodes = Array.from(region.querySelectorAll<HTMLElement>("[data-node]"));
+    expect(nodes).toHaveLength(18);
+    const at = (id: string) => region.querySelector<HTMLElement>(`[data-node="${id}"]`)!;
+
+    // The front of the pipeline is real: this incident's pod, node, counts and ranked hypotheses.
+    expect(within(at("incident_scope")).getByText(`pod ${detail.scope!.pod}`)).toBeTruthy();
+    expect(within(at("incident_scope")).getByText(`node ${detail.scope!.node}`)).toBeTruthy();
+    expect(within(at("traces")).getByText("40 traces sampled")).toBeTruthy();
+    expect(within(at("hypotheses")).getByText("Memory exhaustion 0.69")).toBeTruthy();
+    expect(within(at("diagnosis")).getByText("score 0.6941")).toBeTruthy();
+    expect(within(at("diagnosis")).getByText("rules only - no LLM involved")).toBeTruthy();
+    for (const id of ["alert_trigger", "incident_scope", "metrics", "correlation", "diagnosis"]) {
+      expect(at(id).dataset.status, id).toBe("complete");
+    }
+
+    // ...and the part the read-only API cannot show says so, rather than looking pending.
+    for (const id of [
+      "rag",
+      "llm_reasoning",
+      "remediation_plan",
+      "policy_check",
+      "approval",
+      "execute",
+      "verify",
+    ]) {
+      expect(at(id).dataset.status, id).toBe("unavailable");
+    }
+    expect(within(at("approval")).getByText("not exposed by the read-only API")).toBeTruthy();
+    expect(within(at("llm_reasoning")).getByText(/no confidence computed/)).toBeTruthy();
+
+    // One stage is marked as where the incident got to.
+    expect(region.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+    expect(at("diagnosis").getAttribute("aria-current")).toBe("step");
+  });
+
+  it("zooms the graph in and out without losing any stage", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+    const zoomed = () => region.querySelector("[data-zoom]")!.getAttribute("data-zoom");
+    expect(zoomed()).toBe("1");
+    expect(screen.getByText("100%")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(zoomed()).toBe("0.5");
+    expect(screen.getByText("50%")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Zoom out" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(zoomed()).toBe("0.75");
+    expect(region.querySelectorAll("[data-node]")).toHaveLength(18);
+  });
+
+  it("animates a wire only where evidence flowed, and draws every connection", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+    expect(region.querySelectorAll("svg path")).toHaveLength(22);
+    // Alert -> scope, scope -> 5 sources, 5 sources -> context, context -> correlation -> hypotheses.
+    expect(region.querySelectorAll("svg path[data-live]")).toHaveLength(13);
   });
 
   it("keeps remediation disabled: there is nothing to approve or reject", async () => {
@@ -776,6 +841,17 @@ describe("explicit fixture mode", () => {
     await screen.findByText(/INC-2041/);
     await waitFor(() => expect(callsToBackend()).toBe(0));
     expect(container.textContent).not.toContain(list.items[0]!.incident_id);
+  });
+
+  it("shows the demo incident's graph under the Demo data label, with no backend request", async () => {
+    window.history.replaceState({}, "", "/incidents/INC-2041?fixtures=1");
+    route.params = { id: "INC-2041" };
+    await show("incident");
+    const region = await screen.findByRole("region", { name: "Investigation pipeline graph" });
+    expect(region.querySelectorAll("[data-node]")).toHaveLength(18);
+    expect(within(region).getByText("pod payments-api-7d9c")).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+    expect(callsToBackend()).toBe(0);
   });
 
   it("shows the demo dashboard: labelled, no backend request, demo telemetry and incidents", async () => {

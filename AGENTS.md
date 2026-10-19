@@ -104,12 +104,29 @@ The hosted Lovable app cannot reach `localhost`. Two ways to run it:
   shared `Panel`/`Unavailable`/`StatusBadge` primitives, and get their data from the same `useViewData`
   integration as the incident pages (`useDashboardView`, `useInfrastructureView` in `source.ts`). They render
   the view models in `src/lib/incidentgpt/contracts.ts`; Lovable should change presentation, not data access.
-- The backend provides incidents, their events and its own status, and nothing else. CPU, memory, network,
-  Kubernetes health, cluster topology and the system status therefore show "unavailable" / "unknown" in live
-  mode; the system status is never "healthy" or "degraded" without telemetry. Do not add estimates.
+- The backend provides incidents, their events, its own status, and (read from the cluster's Prometheus)
+  `GET /api/v1/infrastructure` and `GET /api/v1/metrics/resources`: node health, whole-cluster Kubernetes
+  counts, the workloads of one namespace and where they run, and per-node CPU, memory and network. These feed
+  the dashboard and `/infrastructure` through `toTelemetry`. A part Prometheus could not read is `null` and its
+  panel says "unavailable"; the system status comes only from node and workload readiness ("nodes & workloads")
+  and is "unknown" without it. There is no per-service health, severity, remediation or metric time series for
+  one incident. Do not add estimates.
 - Demo data (`src/lib/incidentgpt/demo-telemetry.ts` via `fixtures.ts`) appears only in the one fixture mode
   described above, under the layout's persistent "DEMO DATA" banner. There is no `?demo=1` switch; a guard test
   fails if one comes back.
+
+### The sci-fi theme and the investigation graph
+
+- **Theme.** `src/styles.css` carries the one theme: always dark, cyan on deep navy, the same look as the
+  IncidentGPT console (backend repo, `api/theme.py`). Change colours only through the tokens in `:root`, written
+  in oklch. `src/styles.test.ts` checks WCAG AA contrast on those tokens, so a palette edit that hurts
+  readability fails. There is no light theme, and all motion stops under `prefers-reduced-motion`. Page roots
+  must stay transparent (no `bg-background`) or the grid backdrop is hidden.
+- **Investigation graph.** The incident page opens with the console's investigation workspace:
+  `components/monitoring/pipeline-graph.tsx` draws every pipeline stage as a node joined by wires, built by
+  `lib/incidentgpt/pipeline-graph.ts` from the incident's own data. A node says only what a real field says.
+  Retrieval, the LLM and the five remediation stages are "unavailable" (not "pending"): the read-only API does
+  not expose them. A wire animates only where both ends really ran.
 
 ### Who owns what (so the two tools never overwrite each other)
 

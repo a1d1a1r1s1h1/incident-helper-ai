@@ -6,7 +6,7 @@ import type { ViewState } from "@/lib/incidentgpt/data-mode";
 
 export function Panel({ title, action, children, className, demo }: { title?: string; action?: ReactNode; children: ReactNode; className?: string; demo?: boolean }) {
   return (
-    <section className={cn("rounded-lg border bg-card", className)}>
+    <section className={cn("hud-panel rounded-lg border bg-card", className)}>
       {title && (
         <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
           <h2 className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">{title}{demo && <DemoBadge />}</h2>
@@ -16,6 +16,11 @@ export function Panel({ title, action, children, className, demo }: { title?: st
       <div className="p-4">{children}</div>
     </section>
   );
+}
+
+/** The brand mark: a targeting reticle (the same one the IncidentGPT console shows). */
+export function BrandMark({ className }: { className?: string }) {
+  return <span className={cn("reticle", className)} aria-hidden />;
 }
 
 export function DemoBadge({ className }: { className?: string }) {
@@ -67,7 +72,7 @@ export function HealthDot({ health, label }: { health: Health; label?: boolean }
 
 export function StatCard({ label, value, hint, tone, children }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "danger" | "warn" | "ok"; children?: ReactNode }) {
   return (
-    <div className="rounded-lg border bg-card p-4">
+    <div className="hud-panel rounded-lg border bg-card p-4">
       <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{label}</div>
       <div className={cn("mt-2 text-2xl font-semibold tabular-nums", tone === "danger" && "text-destructive", tone === "warn" && "text-warning", tone === "ok" && "text-success")}>{value}</div>
       {hint && <div className="mt-1 text-xs text-muted-foreground">{hint}</div>}

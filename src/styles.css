@@ -73,72 +73,262 @@
 }
 
 :root {
-  --radius: 0.5rem;
-  --app-font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --app-font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --background: oklch(0.16 0.01 260);
-  --foreground: oklch(0.94 0.01 90);
-  --card: oklch(0.2 0.012 260);
-  --card-foreground: oklch(0.94 0.01 90);
-  --popover: oklch(0.2 0.012 260);
-  --popover-foreground: oklch(0.94 0.01 90);
-  --primary: oklch(0.76 0.17 60);
-  --primary-foreground: oklch(0.18 0.02 60);
-  --secondary: oklch(0.25 0.015 260);
-  --secondary-foreground: oklch(0.94 0.01 90);
-  --muted: oklch(0.24 0.012 260);
-  --muted-foreground: oklch(0.68 0.015 260);
-  --accent: oklch(0.28 0.02 260);
-  --accent-foreground: oklch(0.96 0.01 90);
-  --destructive: oklch(0.64 0.22 25);
-  --destructive-foreground: oklch(0.98 0 0);
-  --success: oklch(0.72 0.16 150);
-  --warning: oklch(0.82 0.16 85);
-  --info: oklch(0.7 0.12 230);
-  --sev1: oklch(0.64 0.22 25);
-  --sev2: oklch(0.72 0.18 50);
-  --sev3: oklch(0.82 0.16 85);
-  --sev4: oklch(0.7 0.12 230);
+  /* Always dark: a sci-fi operations HUD (the same look as the IncidentGPT console). Cyan on deep
+   * navy, with red/green/amber kept for meaning only. Text colours are held to WCAG AA on the
+   * surfaces they sit on (src/styles.test.ts checks it). No other theme exists. */
+  color-scheme: dark;
+  --radius: 0.25rem;
+  --app-font-sans:
+    "Bahnschrift", "Rajdhani", "Space Grotesk", "Segoe UI Variable Display", "Segoe UI",
+    ui-sans-serif, system-ui, sans-serif;
+  --app-font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --background: oklch(0.115 0.017 263.8);
+  --foreground: oklch(0.965 0.019 235.7);
+  --card: oklch(0.193 0.04 261.4 / 0.78);
+  --card-foreground: oklch(0.965 0.019 235.7);
+  --popover: oklch(0.193 0.04 261.4);
+  --popover-foreground: oklch(0.965 0.019 235.7);
+  --primary: oklch(0.853 0.135 210);
+  --primary-foreground: oklch(0.145 0.029 259.1);
+  --secondary: oklch(0.243 0.052 257.2);
+  --secondary-foreground: oklch(0.965 0.019 235.7);
+  --muted: oklch(0.209 0.042 259.2);
+  --muted-foreground: oklch(0.756 0.041 246);
+  --accent: oklch(0.282 0.068 257.6);
+  --accent-foreground: oklch(0.965 0.019 235.7);
+  --destructive: oklch(0.697 0.198 12.9);
+  --destructive-foreground: oklch(0.145 0.029 259.1);
+  --success: oklch(0.887 0.193 158.1);
+  --warning: oklch(0.849 0.147 80.4);
+  --info: oklch(0.765 0.125 245);
+  --sev1: oklch(0.697 0.198 12.9);
+  --sev2: oklch(0.778 0.151 55.4);
+  --sev3: oklch(0.849 0.147 80.4);
+  --sev4: oklch(0.765 0.125 245);
   --demo: oklch(0.55 0.2 300);
   --demo-foreground: oklch(0.97 0.02 300);
-  --border: oklch(0.3 0.015 260);
-  --input: oklch(0.32 0.015 260);
-  --ring: oklch(0.76 0.17 60);
-  --chart-1: oklch(0.76 0.17 60);
-  --chart-2: oklch(0.72 0.16 150);
-  --chart-3: oklch(0.64 0.22 25);
-  --chart-4: oklch(0.7 0.12 230);
-  --chart-5: oklch(0.82 0.16 85);
-  --sidebar: oklch(0.13 0.01 260);
-  --sidebar-foreground: oklch(0.9 0.01 90);
-  --sidebar-primary: oklch(0.76 0.17 60);
-  --sidebar-primary-foreground: oklch(0.18 0.02 60);
-  --sidebar-accent: oklch(0.22 0.015 260);
-  --sidebar-accent-foreground: oklch(0.96 0.01 90);
-  --sidebar-border: oklch(0.26 0.015 260);
-  --sidebar-ring: oklch(0.76 0.17 60);
-  --gradient-signal: radial-gradient(ellipse at top, oklch(0.76 0.17 60 / 0.18), transparent 60%);
-  --shadow-glow: 0 0 40px -8px oklch(0.76 0.17 60 / 0.45);
+  --border: oklch(0.853 0.135 210 / 0.16);
+  --input: oklch(0.853 0.135 210 / 0.3);
+  --ring: oklch(0.853 0.135 210);
+  --chart-1: oklch(0.853 0.135 210);
+  --chart-2: oklch(0.887 0.193 158.1);
+  --chart-3: oklch(0.713 0.166 293.7);
+  --chart-4: oklch(0.732 0.242 335.8);
+  --chart-5: oklch(0.849 0.147 80.4);
+  --sidebar: oklch(0.145 0.029 259.1 / 0.92);
+  --sidebar-foreground: oklch(0.965 0.019 235.7);
+  --sidebar-primary: oklch(0.853 0.135 210);
+  --sidebar-primary-foreground: oklch(0.145 0.029 259.1);
+  --sidebar-accent: oklch(0.853 0.135 210 / 0.12);
+  --sidebar-accent-foreground: oklch(0.965 0.019 235.7);
+  --sidebar-border: oklch(0.853 0.135 210 / 0.16);
+  --sidebar-ring: oklch(0.853 0.135 210);
+  --line-soft: oklch(0.853 0.135 210 / 0.08);
+  --line-strong: oklch(0.853 0.135 210 / 0.5);
+  --gradient-signal: radial-gradient(
+    ellipse at top,
+    oklch(0.853 0.135 210 / 0.16),
+    transparent 60%
+  );
+  --shadow-glow: 0 0 22px -6px oklch(0.853 0.135 210 / 0.55);
 }
 
 @layer base {
   * {
     border-color: var(--color-border);
+    scrollbar-width: thin;
+    scrollbar-color: oklch(0.853 0.135 210 / 0.35) transparent;
+  }
+
+  html,
+  body {
+    margin: 0;
+    background-color: var(--color-background);
   }
 
   body {
-    background-color: var(--color-background);
+    min-height: 100vh;
     color: var(--color-foreground);
+    font-family: var(--app-font-sans);
+    -webkit-font-smoothing: antialiased;
+    background-image:
+      radial-gradient(1200px 700px at 6% -12%, oklch(0.55 0.2 290 / 0.17), transparent 60%),
+      radial-gradient(1000px 640px at 102% 0%, oklch(0.78 0.14 215 / 0.13), transparent 58%),
+      radial-gradient(900px 600px at 50% 125%, oklch(0.85 0.17 170 / 0.07), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  /* A faint grid behind everything (it needs the page roots to be transparent) ... */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.6;
+    background-image:
+      linear-gradient(var(--line-soft) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(ellipse at 50% 25%, #000 15%, transparent 72%);
+  }
+
+  /* ... and scanlines in front of it, too faint to touch the text contrast. */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      oklch(0.9 0.05 215 / 0.028) 0 1px,
+      transparent 1px 3px
+    );
+  }
+
+  ::selection {
+    background: oklch(0.853 0.135 210 / 0.3);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: oklch(0.853 0.135 210 / 0.3);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: oklch(0.853 0.135 210 / 0.5);
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
   }
 }
 
-@layer base {
-  body { font-family: var(--app-font-sans); }
+@utility bg-signal {
+  background-image: var(--gradient-signal);
+}
+@utility shadow-glow {
+  box-shadow: var(--shadow-glow);
+}
+@utility grid-bg {
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 48px 48px;
 }
 
-@utility bg-signal { background-image: var(--gradient-signal); }
-@utility shadow-glow { box-shadow: var(--shadow-glow); }
-@utility grid-bg {
-  background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
-  background-size: 48px 48px;
+/* HUD corner brackets on a surface (Panel, StatCard, the system bar). */
+@utility hud-panel {
+  background-image:
+    linear-gradient(var(--primary), var(--primary)),
+    linear-gradient(var(--primary), var(--primary)),
+    linear-gradient(var(--primary), var(--primary)), linear-gradient(var(--primary), var(--primary));
+  background-size:
+    11px 1px,
+    1px 11px,
+    11px 1px,
+    1px 11px;
+  background-position:
+    top left,
+    top left,
+    bottom right,
+    bottom right;
+  background-repeat: no-repeat;
+  backdrop-filter: blur(6px);
+}
+
+/* A glowing line along the bottom edge of the top bar. */
+@utility hud-line {
+  position: relative;
+  box-shadow: 0 12px 30px -20px oklch(0.853 0.135 210 / 0.45);
+  &::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--primary), transparent);
+    opacity: 0.6;
+  }
+}
+
+/* The brand mark: a targeting reticle with a beacon. */
+@utility reticle {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--primary);
+  box-shadow:
+    0 0 12px oklch(0.853 0.135 210 / 0.5),
+    inset 0 0 8px oklch(0.853 0.135 210 / 0.3);
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border-radius: 50%;
+    background: var(--primary);
+    box-shadow: 0 0 8px var(--primary);
+    animation: beacon 2.4s ease-in-out infinite;
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    left: -5px;
+    right: -5px;
+    top: 50%;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      var(--primary) 0 4px,
+      transparent 4px calc(100% - 4px),
+      var(--primary) calc(100% - 4px)
+    );
+  }
+}
+
+/* A wire in the investigation graph where evidence really flowed. */
+@utility graph-wire-live {
+  stroke-dasharray: 6 6;
+  animation: graph-flow 1.2s linear infinite;
+  filter: drop-shadow(0 0 3px var(--primary));
+}
+
+@keyframes beacon {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes graph-flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+/* All motion stops for people who ask for it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
