@@ -17,10 +17,12 @@ concurrency:
 jobs:
   frontend:
     name: types, lint, tests, build
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: GitHub moved that label to Ubuntu 26 on 2026-10-19, and a CI that
+    # changes under us would fail for reasons unrelated to the code. Move this on purpose.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
