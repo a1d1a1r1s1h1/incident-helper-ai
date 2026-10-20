@@ -1,0 +1,877 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentType, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  getIncidentFn,
+  getInfrastructureFn,
+  getResourceMetricsFn,
+  getStatusFn,
+  listIncidentEventsFn,
+  listIncidentsFn,
+} from "@/lib/incidentgpt/incidents.functions";
+import detailJson from "@/lib/incidentgpt/fixtures/incident-detail.json";
+import eventsJson from "@/lib/incidentgpt/fixtures/incident-events.json";
+import infrastructureJson from "@/lib/incidentgpt/fixtures/infrastructure.json";
+import listJson from "@/lib/incidentgpt/fixtures/incidents.json";
+import metricsJson from "@/lib/incidentgpt/fixtures/metrics-resources.json";
+import statusJson from "@/lib/incidentgpt/fixtures/status.json";
+import {
+  incidentDetailSchema,
+  incidentEventListSchema,
+  incidentListSchema,
+  infrastructureSchema,
+  resourceMetricsSchema,
+  serviceStatusSchema,
+  type ApiFailureKind,
+} from "@/lib/incidentgpt/schemas";
+
+// The pages exactly as Lovable built them, wired to the real hooks and mapper, fed the
+// REAL recorded backend responses. Only two framework seams are replaced: the router
+// (so a page can render on its own) and the server-function transport (so no Supabase
+// session or network is needed). Everything between -- useViewData, source.ts, the
+// mapper, the view gate, the components -- is the real code.
+// recharts' ResponsiveContainer needs ResizeObserver, which jsdom does not have.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+const route = vi.hoisted(() => ({ params: {} as Record<string, string> }));
+
+vi.mock("@tanstack/react-router", () => ({
+  createFileRoute: () => (options: unknown) => ({ options, useParams: () => route.params }),
+  Link: ({
+    children,
+    to,
+    params,
+    className,
+  }: {
+    children?: ReactNode;
+    to: string;
+    params?: Record<string, string>;
+    className?: string;
+  }) => (
+    <a href={to.replace("$id", params?.id ?? "")} className={className}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@tanstack/react-start", () => ({ useServerFn: <T,>(fn: T) => fn }));
+vi.mock("@/lib/incidentgpt/incidents.functions", () => ({
+  getStatusFn: vi.fn(),
+  listIncidentsFn: vi.fn(),
+  getIncidentFn: vi.fn(),
+  listIncidentEventsFn: vi.fn(),
+  getInfrastructureFn: vi.fn(),
+  getResourceMetricsFn: vi.fn(),
+}));
+
+const list = incidentListSchema.parse(listJson);
+const detail = incidentDetailSchema.parse(detailJson);
+const events = incidentEventListSchema.parse(eventsJson);
+const status = serviceStatusSchema.parse(statusJson);
+const infrastructure = infrastructureSchema.parse(infrastructureJson);
+const metrics = resourceMetricsSchema.parse(metricsJson);
+const INCIDENT_ID = detail.summary.incident_id;
+
+const mocks = {
+  status: getStatusFn as unknown as Mock,
+  list: listIncidentsFn as unknown as Mock,
+  incident: getIncidentFn as unknown as Mock,
+  events: listIncidentEventsFn as unknown as Mock,
+  infrastructure: getInfrastructureFn as unknown as Mock,
+  metrics: getResourceMetricsFn as unknown as Mock,
+};
+const callsToBackend = () =>
+  Object.values(mocks).reduce((total, mock) => total + mock.mock.calls.length, 0);
+
+const ok = (data: unknown) => ({ ok: true, fetchedAt: "2026-10-15T20:00:00.000Z", data });
+const fail = (kind: ApiFailureKind, message: string) => ({ ok: false, error: { kind, message } });
+
+function backendUp() {
+  mocks.status.mockResolvedValue(ok(status));
+  mocks.list.mockResolvedValue(ok(list));
+  mocks.incident.mockResolvedValue(ok(detail));
+  mocks.events.mockResolvedValue(ok(events));
+  mocks.infrastructure.mockResolvedValue(ok(infrastructure));
+  mocks.metrics.mockResolvedValue(ok(metrics));
+}
+
+async function page(modulePath: string): Promise<ComponentType> {
+  const module = (await import(/* @vite-ignore */ modulePath)) as {
+    Route: { options: { component: ComponentType } };
+  };
+  return module.Route.options.component;
+}
+const PAGES = {
+  incidents: () => page("@/routes/_authenticated/incidents.index"),
+  incident: () => page("@/routes/_authenticated/incidents.$id"),
+  dashboard: () => page("@/routes/_authenticated/dashboard"),
+  infrastructure: () => page("@/routes/_authenticated/infrastructure"),
+};
+
+async function show(which: keyof typeof PAGES) {
+  const Page = await PAGES[which]();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <Page />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  Object.values(mocks).forEach((mock) => mock.mockReset());
+  window.history.replaceState({}, "", "/");
+  sessionStorage.clear();
+  route.params = {};
+});
+afterEach(() => cleanup());
+
+describe("the incident list, with real backend data", () => {
+  beforeEach(backendUp);
+
+  it("lists the incidents the backend returned, by their real fields", async () => {
+    const { container } = await show("incidents");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getAllByRole("link").length).toBe(list.items.length);
+    expect(screen.getAllByText("Latency degradation — checkout").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Memory exhaustion — payment").length).toBeGreaterThan(0);
+    expect(container.textContent).toContain(list.items[0]!.incident_id);
+    for (const stage of new Set(list.items.map((i) => i.pipeline_stage))) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("links each incident to its own investigation page", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(list.items.map((i) => `/incidents/${i.incident_id}`));
+  });
+
+  it("keeps active and past apart, and never shows a past incident as resolved", async () => {
+    const { container } = await show("incidents");
+    await screen.findByText(/live · updated/i);
+    const active = list.items.filter((i) => i.state === "active").length;
+    const past = list.items.filter((i) => i.state === "past").length;
+    expect(screen.getAllByText("Active")).toHaveLength(active);
+    expect(screen.getAllByText(/^Past/)).toHaveLength(past);
+    expect(screen.getByRole("button", { name: `active (${active})` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: `past (${past})` })).toBeTruthy();
+    for (const badge of screen.getAllByText(/^Past/)) {
+      expect(badge.className).not.toMatch(/success/); // never styled as "good"
+    }
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+  });
+
+  it("shows no severity: the backend has none, so there is no column and no filter for it", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    expect(screen.queryByText("Sev")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^sev[1-4]$/i })).toBeNull();
+  });
+
+  it("says an incident abstained instead of naming a cause, and shows the score as a score", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getAllByText(/No diagnosis \(abstained\)/).length).toBe(
+      list.items.filter((i) => i.abstained).length,
+    );
+    expect(screen.getAllByText(/^score 0\.\d\d$/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/%/)).toBeNull(); // not a probability
+  });
+
+  it("filters by state", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    fireEvent.click(screen.getByRole("button", { name: /^active \(/ }));
+    expect(screen.getAllByRole("link")).toHaveLength(
+      list.items.filter((i) => i.state === "active").length,
+    );
+  });
+
+  it("is labelled live, never demo", async () => {
+    await show("incidents");
+    await screen.findByText(/live · updated/i);
+    expect(screen.queryByText(/demo data/i)).toBeNull();
+  });
+});
+
+describe("one incident, with real backend data", () => {
+  beforeEach(() => {
+    backendUp();
+    route.params = { id: INCIDENT_ID };
+  });
+
+  it("shows the backend's own account of what happened", async () => {
+    await show("incident");
+    expect(await screen.findByText(detail.narrative.headline)).toBeTruthy();
+    expect(screen.getByText(detail.narrative.verdict.summary)).toBeTruthy();
+    for (const finding of detail.narrative.findings) {
+      expect(screen.getByText(finding)).toBeTruthy();
+    }
+    expect(
+      screen.getByText(/rules-based diagnosis — the live pipeline does not use an llm/i),
+    ).toBeTruthy();
+    expect(mocks.incident).toHaveBeenCalledWith({ data: { incidentId: INCIDENT_ID } });
+    expect(mocks.events).toHaveBeenCalledWith({ data: { incidentId: INCIDENT_ID, after: 0 } });
+  });
+
+  it("shows it as past and aged out, with the honest reason, and not as resolved", async () => {
+    const { container } = await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.getByText("Past · aged out")).toBeTruthy();
+    expect(screen.getByText(/nothing in the pipeline verified that it was fixed/i)).toBeTruthy();
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+    expect(screen.getByText("Memory exhaustion — payment")).toBeTruthy();
+  });
+
+  it("shows the pipeline as far as it got, without claiming it is still running", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.getAllByText("Awaiting approval").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("reached").length).toBe(5);
+    expect(screen.queryByText("running")).toBeNull();
+  });
+
+  it("ranks the real hypotheses and their scores, and says a score is not a probability", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.getAllByText("Memory exhaustion").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(detail.correlation!.hypotheses[0]!.hypothesis_score.toFixed(2)),
+    ).toBeTruthy();
+    expect(screen.getByText(/not a calibrated probability/i)).toBeTruthy();
+    expect(
+      screen.getByText(new RegExp(`at least ${detail.correlation!.abstain_threshold}`)),
+    ).toBeTruthy();
+  });
+
+  it("shows the scope the backend resolved, the real timeline and the frozen snapshot", async () => {
+    const { container } = await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(container.textContent).toContain(detail.scope!.pod!);
+    expect(container.textContent).toContain(detail.scope!.node!);
+    expect(screen.getByText("Incident detected")).toBeTruthy();
+    expect(screen.getByText("OOMKilled · namespace demo")).toBeTruthy();
+    expect(container.textContent).toContain(detail.snapshot!.evidence_snapshot_id);
+    expect(container.textContent).toContain(detail.snapshot!.snapshot_hash!);
+  });
+
+  it("marks what the backend does not provide as unavailable, and shows no invented data", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.getByText(/Metric time series/).parentElement?.textContent).toMatch(
+      /unavailable/,
+    );
+    expect(screen.getByText(/The dependency graph/).parentElement?.textContent).toMatch(
+      /unavailable/,
+    );
+    expect(screen.getByText(/Remediation proposals/).parentElement?.textContent).toMatch(
+      /unavailable/,
+    );
+    expect(screen.getByText(/No AI explanation supplied by the backend/)).toBeTruthy();
+    expect(screen.getByText("n/a")).toBeTruthy(); // severity
+  });
+
+  it("opens on the investigation graph: every pipeline stage, each with this incident's own state", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+    const nodes = Array.from(region.querySelectorAll<HTMLElement>("[data-node]"));
+    expect(nodes).toHaveLength(18);
+    const at = (id: string) => region.querySelector<HTMLElement>(`[data-node="${id}"]`)!;
+
+    // The front of the pipeline is real: this incident's pod, node, counts and ranked hypotheses.
+    expect(within(at("incident_scope")).getByText(`pod ${detail.scope!.pod}`)).toBeTruthy();
+    expect(within(at("incident_scope")).getByText(`node ${detail.scope!.node}`)).toBeTruthy();
+    expect(within(at("traces")).getByText("40 traces sampled")).toBeTruthy();
+    expect(within(at("hypotheses")).getByText("Memory exhaustion 0.69")).toBeTruthy();
+    expect(within(at("diagnosis")).getByText("score 0.6941")).toBeTruthy();
+    expect(within(at("diagnosis")).getByText("rules only - no LLM involved")).toBeTruthy();
+    for (const id of ["alert_trigger", "incident_scope", "metrics", "correlation", "diagnosis"]) {
+      expect(at(id).dataset.status, id).toBe("complete");
+    }
+
+    // ...and the part the read-only API cannot show says so, rather than looking pending.
+    for (const id of [
+      "rag",
+      "llm_reasoning",
+      "remediation_plan",
+      "policy_check",
+      "approval",
+      "execute",
+      "verify",
+    ]) {
+      expect(at(id).dataset.status, id).toBe("unavailable");
+    }
+    expect(within(at("approval")).getByText("not exposed by the read-only API")).toBeTruthy();
+    expect(within(at("llm_reasoning")).getByText(/no confidence computed/)).toBeTruthy();
+
+    // One stage is marked as where the incident got to.
+    expect(region.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+    expect(at("diagnosis").getAttribute("aria-current")).toBe("step");
+  });
+
+  it("zooms the graph in and out without losing any stage", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+    const zoomed = () => region.querySelector("[data-zoom]")!.getAttribute("data-zoom");
+    expect(zoomed()).toBe("1");
+    expect(screen.getByText("100%")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(zoomed()).toBe("0.5");
+    expect(screen.getByText("50%")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Zoom out" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(zoomed()).toBe("0.75");
+    expect(region.querySelectorAll("[data-node]")).toHaveLength(18);
+  });
+
+  it("animates a wire only where evidence flowed, and draws every connection", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+    expect(region.querySelectorAll("svg path")).toHaveLength(22);
+    // Alert -> scope, scope -> 5 sources, 5 sources -> context, context -> correlation -> hypotheses.
+    expect(region.querySelectorAll("svg path[data-live]")).toHaveLength(13);
+  });
+
+  it("keeps remediation disabled: there is nothing to approve or reject", async () => {
+    await show("incident");
+    await screen.findByText(detail.narrative.headline);
+    expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
+  });
+
+  it("still shows the incident when only the timeline fails to load", async () => {
+    mocks.events.mockResolvedValue(
+      fail("upstream", "The IncidentGPT backend returned an error (HTTP 500)"),
+    );
+    await show("incident");
+    expect(await screen.findByText(detail.narrative.headline)).toBeTruthy();
+    expect(screen.getByText(/The event timeline/).parentElement?.textContent).toMatch(
+      /unavailable/,
+    );
+  });
+
+  it("says not found for an incident the backend does not have", async () => {
+    mocks.incident.mockResolvedValue(fail("not_found", "Not found"));
+    await show("incident");
+    expect(await screen.findByText("Not found")).toBeTruthy();
+    expect(screen.queryByText(detail.narrative.headline)).toBeNull();
+  });
+
+  it("does not ask the backend about an id that cannot be an incident (and is not a demo id in live mode)", async () => {
+    route.params = { id: "INC-2041" };
+    await show("incident");
+    expect(await screen.findByText("Not found")).toBeTruthy();
+    expect(callsToBackend()).toBe(0);
+  });
+});
+
+describe("the dashboard, with real backend data", () => {
+  beforeEach(backendUp);
+  const latestActive = list.items.find((i) => i.state === "active")!;
+  const cell = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+
+  it("reports the backend's own counts, window and database state", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(cell("Active incidents")).toBe(String(list.counts.active));
+    expect(
+      screen.getByText(
+        `${list.counts.past} past · active = last ${list.active_window_minutes} min`,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Connected")).toBeTruthy();
+    expect(screen.getByText(/db ok/)).toBeTruthy();
+  });
+
+  it("takes the system status from the cluster's own node and workload statuses, not from incidents", async () => {
+    const { container } = await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    // Every node and workload the backend read is healthy, so that is what the status says.
+    expect(infrastructure.topology!.nodes.every((n) => n.status === "healthy")).toBe(true);
+    expect(cell("System")).toBe("Healthy");
+    // ...and it says that is all it is: the nodes and workloads, not the incidents.
+    expect(screen.getByText("nodes & workloads")).toBeTruthy();
+    expect(cell("Active incidents")).toBe(String(list.counts.active));
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+  });
+
+  it("reports a degraded system when the cluster says a workload is degraded", async () => {
+    mocks.infrastructure.mockResolvedValue(
+      ok({
+        ...infrastructure,
+        topology: {
+          ...infrastructure.topology!,
+          nodes: infrastructure.topology!.nodes.map((n) =>
+            n.name === "payment" ? { ...n, status: "degraded" } : n,
+          ),
+        },
+      }),
+    );
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(cell("System")).toBe("Degraded");
+  });
+
+  it("shows no severity or per-service health: it says they are not provided", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(cell("Critical")).toBe("—");
+    expect(screen.getByText("severity not provided")).toBeTruthy();
+    expect(cell("Services")).toBe("—");
+    expect(screen.getAllByText("no telemetry")).toHaveLength(1);
+    expect(screen.queryByText("n/a")).toBeNull(); // no per-row severity placeholder noise
+  });
+
+  it("counts the cluster as up from the nodes it read, under the name the backend was given", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(cell("Clusters up")).toBe("1/1");
+  });
+
+  it("lists the most recent real incidents, each linking to its investigation page", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
+    for (const item of list.items.slice(0, 5)) {
+      expect(hrefs).toContain(`/incidents/${item.incident_id}`);
+    }
+    expect(screen.getAllByText("Active").length).toBe(
+      list.items.slice(0, 5).filter((i) => i.state === "active").length,
+    );
+  });
+
+  it("shows the latest active incident's own recorded events as the activity feed", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    await screen.findByText("Incident detected");
+    expect(mocks.events).toHaveBeenCalledWith({
+      data: { incidentId: latestActive.incident_id, after: 0 },
+    });
+    expect(screen.getByText("OOMKilled · namespace demo")).toBeTruthy();
+  });
+
+  it("says activity could not be loaded when only that call fails, and still shows the rest", async () => {
+    mocks.events.mockResolvedValue(fail("upstream", "down"));
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText(/Pipeline activity/).parentElement?.textContent).toMatch(/unavailable/);
+    expect(cell("Active incidents")).toBe(String(list.counts.active));
+  });
+
+  it("asks for no activity when there is no active incident, and says so", async () => {
+    mocks.list.mockResolvedValue(
+      ok({
+        ...list,
+        items: list.items.filter((i) => i.state === "past"),
+        counts: { active: 0, past: list.counts.past },
+      }),
+    );
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText("No active incident")).toBeTruthy();
+    expect(mocks.events).not.toHaveBeenCalled();
+  });
+
+  it("shows the cluster's real CPU, memory and network, read from the two telemetry endpoints", async () => {
+    const { container } = await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(mocks.infrastructure).toHaveBeenCalledTimes(1);
+    expect(mocks.metrics).toHaveBeenCalledWith({ data: { minutes: 30 } });
+    // CPU and memory are each labelled as the average of the nodes, with the latest real value.
+    expect(await screen.findAllByText(/average of nodes/)).toHaveLength(2);
+    const mean = (values: Record<string, number>) => {
+      const all = Object.values(values);
+      return Math.round((all.reduce((a, b) => a + b, 0) / all.length) * 10) / 10;
+    };
+    const latestCpu = mean(metrics.cpu!.points.at(-1)!.values);
+    const latestMemory = mean(metrics.memory!.points.at(-1)!.values);
+    expect(screen.getAllByText(`${latestCpu}%`).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(`${latestMemory}%`).length).toBeGreaterThan(0);
+    expect(screen.getByText("Throughput (MB/s)")).toBeTruthy();
+    expect(screen.getByText("Errors (/s)")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/kind-demo|38 running/);
+    expect(screen.queryByText(/demo data/i)).toBeNull();
+  });
+
+  it("shows the cluster's real Kubernetes health counts", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    const { pods, nodes, deployments } = infrastructure.kube!;
+    expect(screen.getByText(`${pods.running} running`)).toBeTruthy();
+    expect(screen.getByText(`${nodes.ready} ready`)).toBeTruthy();
+    expect(screen.getByText(`${deployments.available} available`)).toBeTruthy();
+    // The backend has no per-service health, so there is no Services row to invent.
+    expect(screen.queryByText("Services", { selector: "span" })).toBeNull();
+  });
+
+  it("shows the real topology: the nodes and the workloads", async () => {
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    for (const node of infrastructure.topology!.nodes) {
+      expect(screen.getAllByText(node.name).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("marks every telemetry panel unavailable, and the status unknown, when neither call answers", async () => {
+    mocks.infrastructure.mockResolvedValue(fail("upstream", "down"));
+    mocks.metrics.mockResolvedValue(fail("upstream", "down"));
+    const { container } = await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    for (const what of [
+      "CPU utilization",
+      "Memory utilization",
+      "Network throughput",
+      "Kubernetes health",
+      "Cluster topology",
+    ]) {
+      const says = screen
+        .getAllByText(what)
+        .some((el) => /unavailable/.test(el.parentElement?.textContent ?? ""));
+      expect(says, what).toBe(true);
+    }
+    expect(cell("System")).toBe("Unknown");
+    expect(screen.queryByText("nodes & workloads")).toBeNull(); // nothing to base a status on
+    expect(cell("Clusters up")).toBe("—");
+    // ...and the incidents, which came from a different call, are still there.
+    expect(cell("Active incidents")).toBe(String(list.counts.active));
+    expect(container.textContent).not.toMatch(/kind-demo|38 running|incidentgpt-worker/);
+  });
+
+  it("marks only the parts Prometheus could not give as unavailable", async () => {
+    mocks.metrics.mockResolvedValue(
+      ok({ ...metrics, cpu: null, network: null, unavailable: ["cpu", "network"] }),
+    );
+    mocks.infrastructure.mockResolvedValue(
+      ok({ ...infrastructure, topology: null, unavailable: ["topology"] }),
+    );
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    const unavailable = (what: string) =>
+      screen
+        .getAllByText(what)
+        .some((el) => /unavailable/.test(el.parentElement?.textContent ?? ""));
+    expect(unavailable("CPU utilization")).toBe(true);
+    expect(unavailable("Network throughput")).toBe(true);
+    expect(unavailable("Cluster topology")).toBe(true);
+    // What it did read is shown, not blanked out with the rest.
+    expect(screen.getAllByText(/average of nodes/)).toHaveLength(1); // memory only
+    expect(screen.getByText(`${infrastructure.kube!.pods.running} running`)).toBeTruthy();
+    expect(cell("System")).toBe("Unknown"); // no topology, so no status
+  });
+
+  it("says every panel is unavailable when Prometheus is down and the backend answers with nothing", async () => {
+    mocks.metrics.mockResolvedValue(
+      ok({
+        ...metrics,
+        cpu: null,
+        memory: null,
+        network: null,
+        unavailable: ["cpu", "memory", "network"],
+      }),
+    );
+    mocks.infrastructure.mockResolvedValue(
+      ok({
+        ...infrastructure,
+        cluster_name: null,
+        nodes: null,
+        kube: null,
+        topology: null,
+        unavailable: ["nodes", "kube", "topology"],
+      }),
+    );
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getAllByText(/could not read this from Prometheus/)).toHaveLength(5);
+    expect(cell("System")).toBe("Unknown");
+    expect(cell("Clusters up")).toBe("—");
+  });
+
+  it("still shows the incident numbers when only the status call fails", async () => {
+    mocks.status.mockResolvedValue(fail("upstream", "down"));
+    await show("dashboard");
+    await screen.findByText(/live · updated/i);
+    expect(screen.queryByText(/db ok/)).toBeNull();
+    expect(cell("Active incidents")).toBe(String(list.counts.active));
+  });
+});
+
+describe("the infrastructure page, live", () => {
+  beforeEach(backendUp);
+  const unavailable = (what: string) =>
+    screen.getAllByText(what).some((el) => /unavailable/.test(el.parentElement?.textContent ?? ""));
+
+  it("shows the real nodes, workloads, Kubernetes health, CPU, memory and network, labelled live", async () => {
+    const { container } = await show("infrastructure");
+    await screen.findByText(/live · updated/i);
+    expect(mocks.infrastructure).toHaveBeenCalledTimes(1);
+    expect(mocks.metrics).toHaveBeenCalledWith({ data: { minutes: 30 } });
+    for (const node of infrastructure.topology!.nodes) {
+      expect(screen.getAllByText(node.name).length).toBeGreaterThan(0);
+    }
+    const { pods, nodes, deployments } = infrastructure.kube!;
+    expect(screen.getByText(`${pods.running} running`)).toBeTruthy();
+    expect(screen.getByText(`${nodes.ready} ready`)).toBeTruthy();
+    expect(screen.getByText(`${deployments.available} available`)).toBeTruthy();
+    expect(screen.getAllByText(/average of nodes/)).toHaveLength(2);
+    expect(screen.getByText("Throughput (MB/s)")).toBeTruthy();
+    expect(screen.queryByText(/demo data/i)).toBeNull();
+    expect(container.textContent).not.toMatch(/kind-demo|node-b|38 running/);
+  });
+
+  it("says what the topology covers: the workloads of one namespace, and Kubernetes health is cluster-wide", async () => {
+    await show("infrastructure");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText(`Topology · workloads in ${infrastructure.namespace}`)).toBeTruthy();
+    expect(screen.getByText("Kubernetes health · whole cluster")).toBeTruthy();
+  });
+
+  it("shows the status of each node and workload as the backend gave it", async () => {
+    await show("infrastructure");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getAllByText("healthy")).toHaveLength(infrastructure.topology!.nodes.length);
+  });
+
+  it("flags a node under pressure, and names it", async () => {
+    mocks.infrastructure.mockResolvedValue(
+      ok({
+        ...infrastructure,
+        nodes: infrastructure.nodes!.map((n) =>
+          n.name === "incidentgpt-worker" ? { ...n, pressure: ["MemoryPressure"] } : n,
+        ),
+      }),
+    );
+    await show("infrastructure");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getAllByText("pressure: incidentgpt-worker")).toHaveLength(2); // CPU and memory
+  });
+
+  it("shows a degraded workload as degraded, not healthy", async () => {
+    mocks.infrastructure.mockResolvedValue(
+      ok({
+        ...infrastructure,
+        topology: {
+          ...infrastructure.topology!,
+          nodes: infrastructure.topology!.nodes.map((n) =>
+            n.name === "payment" ? { ...n, status: "degraded" } : n,
+          ),
+        },
+      }),
+    );
+    await show("infrastructure");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getAllByText("degraded")).toHaveLength(1);
+    expect(screen.getAllByText("healthy")).toHaveLength(infrastructure.topology!.nodes.length - 1);
+  });
+
+  it("marks only what Prometheus could not give as unavailable, and keeps the rest", async () => {
+    mocks.metrics.mockResolvedValue(ok({ ...metrics, memory: null, unavailable: ["memory"] }));
+    await show("infrastructure");
+    await screen.findByText(/live · updated/i);
+    expect(unavailable("Memory utilization")).toBe(true);
+    expect(screen.getAllByText(/average of nodes/)).toHaveLength(1); // CPU only
+    expect(screen.getByText(`${infrastructure.kube!.pods.running} running`)).toBeTruthy();
+  });
+
+  it("says the backend is connected but read nothing, when every part is null", async () => {
+    mocks.metrics.mockResolvedValue(
+      ok({
+        ...metrics,
+        cpu: null,
+        memory: null,
+        network: null,
+        unavailable: ["cpu", "memory", "network"],
+      }),
+    );
+    mocks.infrastructure.mockResolvedValue(
+      ok({
+        ...infrastructure,
+        cluster_name: null,
+        nodes: null,
+        kube: null,
+        topology: null,
+        unavailable: ["nodes", "kube", "topology"],
+      }),
+    );
+    const { container } = await show("infrastructure");
+    expect(await screen.findByText(/could not read any cluster telemetry/)).toBeTruthy();
+    for (const what of [
+      "Cluster topology",
+      "Kubernetes health",
+      "CPU utilization",
+      "Memory utilization",
+      "Network throughput",
+    ]) {
+      expect(unavailable(what), what).toBe(true);
+    }
+    expect(container.textContent).not.toMatch(/kind-demo|node-b|38 running|incidentgpt-worker/);
+    expect(screen.queryByText(/demo data/i)).toBeNull();
+  });
+
+  it("shows Backend not connected, not an empty page, when neither call can reach the backend", async () => {
+    const down = fail("unreachable", "Could not reach the IncidentGPT backend");
+    mocks.infrastructure.mockResolvedValue(down);
+    mocks.metrics.mockResolvedValue(down);
+    const { container } = await show("infrastructure");
+    expect(await screen.findByText("Backend not connected")).toBeTruthy();
+    expect(container.textContent).not.toMatch(/kind-demo|incidentgpt-worker|INC-20\d\d/);
+    expect(screen.queryByText(/^demo data$/i)).toBeNull();
+  });
+
+  it("still shows what it has when only one of the two calls fails", async () => {
+    mocks.metrics.mockResolvedValue(fail("upstream", "down"));
+    await show("infrastructure");
+    await screen.findByText(/live · updated/i);
+    expect(screen.getByText(`${infrastructure.kube!.pods.running} running`)).toBeTruthy();
+    for (const what of ["CPU utilization", "Memory utilization", "Network throughput"]) {
+      expect(unavailable(what), what).toBe(true);
+    }
+  });
+
+  it("offers demo data only on request, and shows it labelled", async () => {
+    const down = fail("unreachable", "Could not reach the IncidentGPT backend");
+    mocks.infrastructure.mockResolvedValue(down);
+    mocks.metrics.mockResolvedValue(down);
+    await show("infrastructure");
+    const button = await screen.findByRole("button", { name: /preview layout with demo data/i });
+    expect(screen.queryByText("kind-demo")).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText("kind-demo")).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+  });
+});
+
+describe("when the live backend cannot be used, the page says so and never shows demo data", () => {
+  const DEMO_MARKERS = /INC-20\d\d|payments-api|prod-eu-1|kind-demo/;
+
+  it("not configured: names the settings to fix", async () => {
+    mocks.list.mockResolvedValue(fail("not_configured", "The IncidentGPT API is not configured"));
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Backend not connected")).toBeTruthy();
+    expect(container.textContent).toMatch(/INCIDENTGPT_API_URL/);
+    expect(container.textContent).not.toMatch(DEMO_MARKERS);
+    expect(screen.queryByText(/^demo data$/i)).toBeNull(); // no demo badge
+  });
+
+  it("unreachable: says the backend cannot be reached, with the way to start it", async () => {
+    mocks.list.mockResolvedValue(fail("unreachable", "Could not reach the IncidentGPT backend"));
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Backend not connected")).toBeTruthy();
+    expect(container.textContent).toMatch(/Could not reach the IncidentGPT backend/);
+    expect(container.textContent).toMatch(/host\.sh/);
+    expect(container.textContent).not.toMatch(DEMO_MARKERS);
+  });
+
+  it("a backend error: says so and that demo data is never substituted", async () => {
+    mocks.list.mockResolvedValue(
+      fail("upstream", "The IncidentGPT backend returned an error (HTTP 500)"),
+    );
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Couldn't load data")).toBeTruthy();
+    expect(container.textContent).toMatch(/HTTP 500/);
+    expect(container.textContent).toMatch(/Demo data is never substituted/);
+    expect(container.textContent).not.toMatch(DEMO_MARKERS);
+    expect(screen.queryByRole("button", { name: /demo data/i })).toBeNull();
+  });
+
+  it("a contract mismatch: tells you the two disagree", async () => {
+    mocks.list.mockResolvedValue(
+      fail(
+        "bad_response",
+        "The IncidentGPT backend's response did not match the expected contract",
+      ),
+    );
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Couldn't load data")).toBeTruthy();
+    expect(container.textContent).toMatch(/disagree about the API contract/);
+  });
+
+  it("a signed-in account that is not an operator: says so", async () => {
+    mocks.list.mockRejectedValue(
+      new Error("Forbidden: this account is not an authorized IncidentGPT operator"),
+    );
+    const { container } = await show("incidents");
+    expect(await screen.findByText("Not an authorized operator")).toBeTruthy();
+    expect(container.textContent).toMatch(/INCIDENTGPT_OPERATOR_EMAILS/);
+    expect(container.textContent).not.toMatch(DEMO_MARKERS);
+  });
+
+  it("offers demo data only as an explicit button, and shows it only after that click", async () => {
+    mocks.list.mockResolvedValue(fail("unreachable", "Could not reach the IncidentGPT backend"));
+    await show("incidents");
+    const button = await screen.findByRole("button", { name: /preview layout with demo data/i });
+    expect(screen.queryByText(/INC-2041/)).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText(/INC-2041/)).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+  });
+});
+
+describe("explicit fixture mode", () => {
+  beforeEach(() => {
+    backendUp();
+    window.history.replaceState({}, "", "/incidents?fixtures=1");
+  });
+
+  it("shows the demo incidents, labelled as demo, and makes no backend request", async () => {
+    await show("incidents");
+    expect(await screen.findByText(/INC-2041/)).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+    expect(callsToBackend()).toBe(0);
+  });
+
+  it("gives its demo incidents the backend's states, not 'resolved'", async () => {
+    const { container } = await show("incidents");
+    await screen.findByText(/INC-2041/);
+    expect(screen.getAllByText("Active").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^Past/).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+  });
+
+  it("does not show real incident data in demo mode", async () => {
+    const { container } = await show("incidents");
+    await screen.findByText(/INC-2041/);
+    await waitFor(() => expect(callsToBackend()).toBe(0));
+    expect(container.textContent).not.toContain(list.items[0]!.incident_id);
+  });
+
+  it("shows the demo incident's graph under the Demo data label, with no backend request", async () => {
+    window.history.replaceState({}, "", "/incidents/INC-2041?fixtures=1");
+    route.params = { id: "INC-2041" };
+    await show("incident");
+    const region = await screen.findByRole("region", { name: "Investigation pipeline graph" });
+    expect(region.querySelectorAll("[data-node]")).toHaveLength(18);
+    expect(within(region).getByText("pod payments-api-7d9c")).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+    expect(callsToBackend()).toBe(0);
+  });
+
+  it("shows the demo dashboard: labelled, no backend request, demo telemetry and incidents", async () => {
+    window.history.replaceState({}, "", "/dashboard?fixtures=1");
+    const { container } = await show("dashboard");
+    expect(await screen.findByText("kind-demo")).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+    expect(callsToBackend()).toBe(0);
+    expect(screen.getByText("38 running")).toBeTruthy();
+    expect(screen.getAllByText(/Memory exhaustion|OOMKilled/).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toContain(list.items[0]!.incident_id);
+    expect(container.textContent).not.toMatch(/resolved|mitigated/i);
+  });
+
+  it("shows the demo infrastructure with demo telemetry, labelled, with no backend request", async () => {
+    window.history.replaceState({}, "", "/infrastructure?fixtures=1");
+    await show("infrastructure");
+    expect(await screen.findByText("kind-demo")).toBeTruthy();
+    expect(screen.getAllByText(/demo data/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/could not read/i)).toBeNull();
+    expect(callsToBackend()).toBe(0);
+  });
+});

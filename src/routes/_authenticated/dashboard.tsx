@@ -1,70 +1,94 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { fixtures } from "@/lib/incidentgpt/fixtures";
-import { useViewData } from "@/lib/incidentgpt/data-mode";
-import { HealthDot, Meter, PageHeader, Panel, SeverityBadge, StatCard, StatusBadge, relTime } from "@/components/monitoring/primitives";
-import { TimeSeriesChart } from "@/components/monitoring/charts";
+import { ArrowRight } from "lucide-react";
+import {
+  ActivityFeed,
+  EmptyState,
+  IncidentsPanel,
+  KubeHealthPanel,
+  SystemHealthBar,
+  TopologyPanel,
+  type SystemOverview,
+} from "@/components/dashboard/panels";
+import { NetworkChart, ResourceChart } from "@/components/dashboard/charts";
+import { DemoBadge, LiveBadge, Panel, Unavailable } from "@/components/monitoring/primitives";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
-import { ServiceTable } from "@/components/monitoring/service-table";
-import type { Severity } from "@/lib/incidentgpt/contracts";
+import type { DashboardSnapshot, HealthStatus } from "@/lib/incidentgpt/contracts";
+import { useDashboardView } from "@/lib/incidentgpt/source";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  head: () => pageHead("Operations overview", "System health, active incidents, resource usage and service status across your Kubernetes clusters."),
+  head: () =>
+    pageHead(
+      "Operations dashboard",
+      "Incidents and pipeline activity reported by the IncidentGPT backend, with the sections it does not provide marked unavailable.",
+    ),
   component: Dashboard,
 });
 
+const NOT_READ = "The backend could not read this from Prometheus just now.";
+
+/**
+ * The system status is only ever as good as the data behind it. It comes from the real node
+ * and workload statuses in the topology; without them it is "unknown". It never claims
+ * "healthy" (or "degraded") from incidents alone.
+ */
+function systemStatus(d: DashboardSnapshot): HealthStatus {
+  const nodes = d.telemetry?.topology?.nodes;
+  if (!nodes) return "unknown";
+  if (nodes.some((n) => n.status === "critical")) return "critical";
+  if (nodes.some((n) => n.status === "degraded")) return "degraded";
+  return "healthy";
+}
+
+function overviewOf(d: DashboardSnapshot, fetchedAt: string | null): SystemOverview {
+  const t = d.telemetry;
+  // The backend has no severity: only count critical incidents if the data carries one.
+  const hasSeverity = d.recentIncidents.some((i) => i.severity !== null);
+  return {
+    status: systemStatus(d),
+    // The status says nothing about incidents: it is the readiness of the nodes and workloads only.
+    statusBasis: t?.topology ? "nodes & workloads" : null,
+    backend: fetchedAt ? "connected" : "demo",
+    activeIncidents: d.activeIncidents,
+    pastIncidents: d.pastIncidents,
+    activeWindowMinutes: d.activeWindowMinutes,
+    database: d.database,
+    criticalIncidents: hasSeverity
+      ? d.recentIncidents.filter((i) => i.state === "active" && i.severity === "sev1").length
+      : null,
+    services: t?.kube?.services ?? null,
+    clusters:
+      t && t.clusters.length > 0
+        ? { available: t.clusters.filter((c) => c.available).length, total: t.clusters.length }
+        : null,
+    lastRefresh: fetchedAt ?? t?.asOf ?? null,
+  };
+}
+
 function Dashboard() {
-  const view = useViewData(fixtures.overview);
-  const demo = view.status === "fixture";
+  const view = useDashboardView();
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
-        <PageHeader title="Operations overview" subtitle="Last 4 hours across all connected clusters" />
+      <div className="mx-auto max-w-[1400px] space-y-4 px-4 py-6 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Operations</h1>
+            <p className="text-sm text-muted-foreground">
+              Incidents and pipeline activity; cluster health where the backend provides it.
+            </p>
+          </div>
+          {view.status === "fixture" ? (
+            <DemoBadge />
+          ) : view.status === "live" ? (
+            <LiveBadge fetchedAt={view.fetchedAt} />
+          ) : null}
+        </div>
         <ViewGate view={view}>
           {(d) => (
-            <>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Health score" value={`${d.healthScore}/100`} tone={d.healthScore < 80 ? "warn" : "ok"}><Meter value={100 - d.healthScore} className="mt-3" /></StatCard>
-                <StatCard label="Active incidents" value={d.activeIncidents} tone={d.activeIncidents ? "danger" : "ok"} hint={<SevBreakdown c={d.severityCounts} />} />
-                <StatCard label="Resolved (24h)" value={d.resolved24h} tone="ok" />
-                <StatCard label="MTTR" value={d.mttrMinutes != null ? `${d.mttrMinutes}m` : "—"} hint="Mean time to resolve, 7d" />
-              </div>
-              <div className="grid gap-4 lg:grid-cols-2">
-                <Panel title="CPU & memory utilization" demo={demo}><TimeSeriesChart series={[d.cpu, d.memory]} /></Panel>
-                <Panel title="Network throughput" demo={demo}><TimeSeriesChart series={[d.networkIn, d.networkOut]} /></Panel>
-              </div>
-              <div className="grid gap-4 lg:grid-cols-3">
-                <Panel title="Recent incidents" demo={demo} className="lg:col-span-2" action={<Link to="/incidents" className="text-xs text-primary hover:underline">View all</Link>}>
-                  <ul className="-my-2 divide-y">
-                    {d.recentIncidents.map((i) => (
-                      <li key={i.id}>
-                        <Link to="/incidents/$id" params={{ id: i.id }} className="flex items-center gap-3 rounded py-2.5 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                          <SeverityBadge severity={i.severity} />
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm">{i.title}</div>
-                            <div className="font-mono text-[11px] text-muted-foreground">{i.id} · {i.cluster}/{i.namespace}</div>
-                          </div>
-                          <StatusBadge status={i.status} />
-                          <span className="hidden w-16 text-right font-mono text-xs text-muted-foreground sm:block">{relTime(i.startedAt)}</span>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </Panel>
-                <Panel title="Clusters" demo={demo}>
-                  <ul className="space-y-3">
-                    {d.clusters.map((c) => (
-                      <li key={c.name} className="flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-2"><HealthDot health={c.health} />{c.name}</span>
-                        <span className="font-mono text-xs text-muted-foreground">{c.nodesReady}/{c.nodes} nodes · {c.pods} pods</span>
-                      </li>
-                    ))}
-                  </ul>
-                </Panel>
-              </div>
-              <Panel title="Service health" demo={demo}>
-                <ServiceTable services={d.services} />
-              </Panel>
-            </>
+            <DashboardBody
+              d={d}
+              fetchedAt={view.status === "live" ? view.fetchedAt : null}
+              demo={view.status === "fixture"}
+            />
           )}
         </ViewGate>
       </div>
@@ -72,7 +96,101 @@ function Dashboard() {
   );
 }
 
-function SevBreakdown({ c }: { c: Record<Severity, number> }) {
-  return <span className="font-mono">{(Object.keys(c) as Severity[]).map((k) => `${k}:${c[k]}`).join("  ")}</span>;
+function DashboardBody({
+  d,
+  fetchedAt,
+  demo,
+}: {
+  d: DashboardSnapshot;
+  fetchedAt: string | null;
+  demo: boolean;
+}) {
+  const t = d.telemetry;
+  return (
+    <>
+      <SystemHealthBar o={overviewOf(d, fetchedAt)} />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Panel
+          title="Incidents"
+          demo={demo}
+          className="lg:col-span-2"
+          action={
+            <Link
+              to="/incidents"
+              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              All <ArrowRight className="size-3" />
+            </Link>
+          }
+        >
+          <IncidentsPanel items={d.recentIncidents} />
+        </Panel>
+        <Panel title="Activity" demo={demo}>
+          {d.activity ? (
+            <ActivityFeed events={d.activity} />
+          ) : d.activeIncidents > 0 ? (
+            <Unavailable
+              what="Pipeline activity"
+              note="The latest active incident's events could not be loaded."
+            />
+          ) : (
+            <EmptyState
+              title="No active incident"
+              hint="Activity shows the recorded events of the latest active incident."
+            />
+          )}
+        </Panel>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <Panel title="CPU" demo={demo}>
+          {t?.cpu ? (
+            <ResourceChart series={t.cpu} label="CPU" />
+          ) : (
+            <Unavailable what="CPU utilization" note={NOT_READ} />
+          )}
+        </Panel>
+        <Panel title="Memory" demo={demo}>
+          {t?.memory ? (
+            <ResourceChart series={t.memory} label="Memory" />
+          ) : (
+            <Unavailable what="Memory utilization" note={NOT_READ} />
+          )}
+        </Panel>
+        <Panel title="Network" demo={demo} className="md:col-span-2 xl:col-span-1">
+          {t?.network ? (
+            <NetworkChart series={t.network} />
+          ) : (
+            <Unavailable what="Network throughput" note={NOT_READ} />
+          )}
+        </Panel>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Kubernetes health" demo={demo}>
+          {t?.kube ? (
+            <KubeHealthPanel k={t.kube} />
+          ) : (
+            <Unavailable what="Kubernetes health" note={NOT_READ} />
+          )}
+        </Panel>
+        <Panel
+          title="Infrastructure"
+          demo={demo}
+          action={
+            <Link
+              to="/infrastructure"
+              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              Expand <ArrowRight className="size-3" />
+            </Link>
+          }
+        >
+          {t?.topology ? (
+            <TopologyPanel topology={t.topology} />
+          ) : (
+            <Unavailable what="Cluster topology" note={NOT_READ} />
+          )}
+        </Panel>
+      </div>
+    </>
+  );
 }
-

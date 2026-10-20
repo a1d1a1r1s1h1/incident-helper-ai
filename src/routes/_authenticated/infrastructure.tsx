@@ -1,66 +1,99 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { fixtures } from "@/lib/incidentgpt/fixtures";
-import { useViewData } from "@/lib/incidentgpt/data-mode";
-import { HealthDot, Meter, PageHeader, Panel } from "@/components/monitoring/primitives";
-import { TopologyMap } from "@/components/monitoring/investigation";
+import { KubeHealthPanel, TopologyPanel } from "@/components/dashboard/panels";
+import { NetworkChart, ResourceChart } from "@/components/dashboard/charts";
+import { DemoBadge, LiveBadge, Panel, Unavailable } from "@/components/monitoring/primitives";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
-import { ServiceTable } from "@/components/monitoring/service-table";
+import type { TelemetrySnapshot } from "@/lib/incidentgpt/contracts";
+import { useInfrastructureView } from "@/lib/incidentgpt/source";
 
 export const Route = createFileRoute("/_authenticated/infrastructure")({
-  head: () => pageHead("Infrastructure", "Kubernetes clusters, node health, services and dependency topology."),
+  head: () =>
+    pageHead(
+      "Infrastructure",
+      "Nodes, Kubernetes health, workload placement and resource usage, read from the cluster's Prometheus.",
+    ),
   component: Infrastructure,
 });
 
+const NOT_READ = "The backend could not read this from Prometheus just now.";
+
 function Infrastructure() {
-  const view = useViewData(fixtures.infrastructure);
-  const demo = view.status === "fixture";
+  const view = useInfrastructureView();
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-7xl space-y-5 p-4 md:p-6">
-        <PageHeader title="Infrastructure" subtitle="Clusters, nodes, services and how they depend on each other" />
+      <div className="mx-auto max-w-[1400px] space-y-4 px-4 py-6 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Infrastructure</h1>
+            <p className="text-sm text-muted-foreground">
+              Nodes, Kubernetes health, where workloads run, and resource usage.
+            </p>
+          </div>
+          {view.status === "fixture" ? (
+            <DemoBadge />
+          ) : view.status === "live" ? (
+            <LiveBadge fetchedAt={view.fetchedAt} />
+          ) : null}
+        </div>
         <ViewGate view={view}>
-          {(d) => (
-            <>
-              <div className="grid gap-3 md:grid-cols-3">
-                {d.clusters.map((c) => (
-                  <div key={c.name} className="rounded-lg border bg-card p-4">
-                    <div className="flex items-center justify-between"><span className="font-medium">{c.name}</span><HealthDot health={c.health} label /></div>
-                    <div className="mt-1 font-mono text-[11px] text-muted-foreground">{c.region} · {c.version}</div>
-                    <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                      <div><div className="text-muted-foreground">Nodes ready</div><div className="font-mono text-base">{c.nodesReady}/{c.nodes}</div></div>
-                      <div><div className="text-muted-foreground">Pods</div><div className="font-mono text-base">{c.pods}</div></div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <Panel title="Nodes" demo={demo}>
-                <div className="-mx-4 overflow-x-auto">
-                  <table className="w-full min-w-[640px] text-sm">
-                    <thead className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                      <tr className="text-left"><th className="px-4 py-2 font-normal">Node</th><th className="font-normal">Status</th><th className="w-40 font-normal">CPU</th><th className="w-40 font-normal">Memory</th><th className="px-4 text-right font-normal">Pods</th></tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {d.nodes.map((n) => (
-                        <tr key={n.name}>
-                          <td className="px-4 py-2"><div className="font-mono text-xs">{n.name}</div><div className="text-[11px] text-muted-foreground">{n.cluster}</div></td>
-                          <td><HealthDot health={n.health} label /></td>
-                          <td className="pr-4"><div className="flex items-center gap-2"><Meter value={n.cpu} /><span className="w-9 font-mono text-xs">{n.cpu}%</span></div></td>
-                          <td className="pr-4"><div className="flex items-center gap-2"><Meter value={n.memory} /><span className="w-9 font-mono text-xs">{n.memory}%</span></div></td>
-                          <td className="px-4 text-right font-mono text-xs">{n.pods}/{n.podCapacity}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Panel>
-              <div className="grid gap-4 lg:grid-cols-2">
-                <Panel title="Services" demo={demo}><ServiceTable services={d.services} /></Panel>
-                <Panel title="Dependency topology" demo={demo}><TopologyMap graph={d.topology} /></Panel>
-              </div>
-            </>
-          )}
+          {(t) => <InfrastructureBody t={t} demo={view.status === "fixture"} />}
         </ViewGate>
       </div>
     </div>
+  );
+}
+
+function InfrastructureBody({ t, demo }: { t: TelemetrySnapshot | null; demo: boolean }) {
+  return (
+    <>
+      {t === null && (
+        <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+          The backend is connected, but it could not read any cluster telemetry from Prometheus just
+          now. Nothing here is estimated or simulated.
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel
+          title={t?.namespace ? `Topology · workloads in ${t.namespace}` : "Topology"}
+          demo={demo}
+        >
+          {t?.topology ? (
+            <TopologyPanel topology={t.topology} />
+          ) : (
+            <Unavailable what="Cluster topology" note={NOT_READ} />
+          )}
+        </Panel>
+        <Panel title="Kubernetes health · whole cluster" demo={demo}>
+          {t?.kube ? (
+            <KubeHealthPanel k={t.kube} />
+          ) : (
+            <Unavailable what="Kubernetes health" note={NOT_READ} />
+          )}
+        </Panel>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <Panel title="CPU" demo={demo}>
+          {t?.cpu ? (
+            <ResourceChart series={t.cpu} label="CPU" />
+          ) : (
+            <Unavailable what="CPU utilization" note={NOT_READ} />
+          )}
+        </Panel>
+        <Panel title="Memory" demo={demo}>
+          {t?.memory ? (
+            <ResourceChart series={t.memory} label="Memory" />
+          ) : (
+            <Unavailable what="Memory utilization" note={NOT_READ} />
+          )}
+        </Panel>
+        <Panel title="Network" demo={demo}>
+          {t?.network ? (
+            <NetworkChart series={t.network} />
+          ) : (
+            <Unavailable what="Network throughput" note={NOT_READ} />
+          )}
+        </Panel>
+      </div>
+    </>
   );
 }

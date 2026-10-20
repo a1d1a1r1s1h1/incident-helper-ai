@@ -14,7 +14,7 @@ import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from "@/componen
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { Button } from "@/components/ui/button";
-import logo from "@/assets/logo.png";
+import { BrandMark } from "@/components/monitoring/primitives";
 
 export const Route = createFileRoute("/_authenticated/chat/$threadId")({
   head: () => ({
@@ -115,7 +115,7 @@ function ChatWindow({ threadId, initial, clusterName }: { threadId: string; init
         <ConversationContent className="mx-auto w-full max-w-3xl">
           {messages.length === 0 && (
             <div className="flex flex-col items-center py-16 text-center">
-              <img src={logo} alt="" width={64} height={64} className="size-16" />
+              <BrandMark className="my-4 scale-[2.4]" />
               <h2 className="mt-4 text-2xl font-bold">Ready to triage</h2>
               <p className="mt-2 max-w-md text-sm text-muted-foreground">
                 I'll read your cluster's logs and hand you a cited root-cause analysis.

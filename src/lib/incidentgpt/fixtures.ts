@@ -3,9 +3,11 @@
  * explicitly enabled, and always labeled "Demo data" in the interface.
  */
 import type {
-  ClusterHealth, IncidentDetail, IncidentSummary, InfrastructureSnapshot,
-  MetricSeries, NodeHealth, OverviewSnapshot, ServiceHealth, TopologyGraph,
+  ActivityEvent, DashboardSnapshot, IncidentDetail, IncidentSummary, MetricSeries,
+  TelemetrySnapshot, TopologyGraph,
 } from "./contracts";
+import { DEMO_TELEMETRY } from "./demo-telemetry";
+import { buildPipelineGraph } from "./pipeline-graph";
 
 const BASE = Date.parse("2026-10-15T14:00:00Z");
 const iso = (minAgo: number) => new Date(BASE - minAgo * 60000).toISOString();
@@ -19,32 +21,6 @@ function series(key: string, label: string, unit: string, base: number, amp: num
     }),
   };
 }
-
-const clusters: ClusterHealth[] = [
-  { name: "prod-eu-1", region: "eu-west-1", health: "degraded", nodes: 12, nodesReady: 11, pods: 284, version: "v1.30.4" },
-  { name: "prod-us-1", region: "us-east-1", health: "healthy", nodes: 16, nodesReady: 16, pods: 371, version: "v1.30.4" },
-  { name: "staging", region: "eu-west-1", health: "healthy", nodes: 4, nodesReady: 4, pods: 96, version: "v1.31.1" },
-];
-
-const services: ServiceHealth[] = [
-  { name: "payments-api", namespace: "payments", health: "down", errorRate: 34.2, p95Ms: 4810, rps: 212 },
-  { name: "checkout-web", namespace: "shop", health: "degraded", errorRate: 8.7, p95Ms: 1320, rps: 540 },
-  { name: "postgres-payments", namespace: "payments", health: "degraded", errorRate: 2.1, p95Ms: 240, rps: 880 },
-  { name: "catalog-api", namespace: "shop", health: "healthy", errorRate: 0.2, p95Ms: 88, rps: 1310 },
-  { name: "auth-service", namespace: "identity", health: "healthy", errorRate: 0.1, p95Ms: 42, rps: 760 },
-  { name: "notifications", namespace: "platform", health: "healthy", errorRate: 0.4, p95Ms: 120, rps: 95 },
-];
-
-const nodes: NodeHealth[] = Array.from({ length: 8 }, (_, i) => ({
-  name: `ip-10-0-${12 + i}-${40 + i * 3}`,
-  cluster: i < 5 ? "prod-eu-1" : "prod-us-1",
-  health: i === 2 ? "down" : i === 1 ? "degraded" : "healthy",
-  cpu: [41, 88, 0, 37, 52, 29, 44, 61][i] ?? 0,
-  memory: [58, 93, 0, 49, 66, 41, 55, 70][i] ?? 0,
-  pods: [27, 31, 0, 22, 25, 19, 24, 28][i] ?? 0,
-  podCapacity: 32,
-  kubelet: "v1.30.4",
-}));
 
 const topology: TopologyGraph = {
   nodes: [
@@ -67,24 +43,55 @@ const topology: TopologyGraph = {
 };
 
 const incidents: IncidentSummary[] = [
-  { id: "INC-2041", title: "payments-api OOMKilled, checkout 504s", severity: "sev1", status: "investigating", service: "payments-api", namespace: "payments", cluster: "prod-eu-1", startedAt: iso(38), rootCauseSummary: "ReconcileJob in v2.14.0 loads full ledger into heap", topHypothesisConfidence: 0.86 },
-  { id: "INC-2040", title: "Postgres connection pool exhausted", severity: "sev2", status: "open", service: "postgres-payments", namespace: "payments", cluster: "prod-eu-1", startedAt: iso(34), rootCauseSummary: "Crash-looping pods leak connections on restart", topHypothesisConfidence: 0.71 },
-  { id: "INC-2039", title: "Node ip-10-0-14-46 NotReady", severity: "sev3", status: "mitigated", service: "kubelet", namespace: "kube-system", cluster: "prod-eu-1", startedAt: iso(95), rootCauseSummary: "Disk pressure from container logs", topHypothesisConfidence: 0.64 },
-  { id: "INC-2038", title: "catalog-api elevated p95 latency", severity: "sev3", status: "resolved", service: "catalog-api", namespace: "shop", cluster: "prod-us-1", startedAt: iso(410), resolvedAt: iso(352), rootCauseSummary: "Cache eviction after config rollout", topHypothesisConfidence: 0.78 },
-  { id: "INC-2037", title: "notifications queue backlog", severity: "sev4", status: "resolved", service: "notifications", namespace: "platform", cluster: "prod-us-1", startedAt: iso(980), resolvedAt: iso(905), rootCauseSummary: "Consumer scaled to 1 replica by HPA misconfig", topHypothesisConfidence: 0.69 },
-  { id: "INC-2036", title: "auth-service TLS handshake errors", severity: "sev2", status: "resolved", service: "auth-service", namespace: "identity", cluster: "prod-us-1", startedAt: iso(1600), resolvedAt: iso(1540), rootCauseSummary: "Expired intermediate certificate on sidecar", topHypothesisConfidence: 0.91 },
+  { id: "INC-2041", title: "payments-api OOMKilled, checkout 504s", severity: "sev1", state: "active", agedOut: false, service: "payments-api", namespace: "payments", cluster: "prod-eu-1", startedAt: iso(38), failureFamily: null, stage: "DIAGNOSING", abstained: false, signalCount: 1, rootCauseSummary: "ReconcileJob in v2.14.0 loads full ledger into heap", topScore: 0.86 },
+  { id: "INC-2040", title: "Postgres connection pool exhausted", severity: "sev2", state: "active", agedOut: false, service: "postgres-payments", namespace: "payments", cluster: "prod-eu-1", startedAt: iso(34), failureFamily: null, stage: "DIAGNOSING", abstained: false, signalCount: 1, rootCauseSummary: "Crash-looping pods leak connections on restart", topScore: 0.71 },
+  { id: "INC-2039", title: "Node ip-10-0-14-46 NotReady", severity: "sev3", state: "past", agedOut: true, service: "kubelet", namespace: "kube-system", cluster: "prod-eu-1", startedAt: iso(95), failureFamily: null, stage: "DIAGNOSING", abstained: false, signalCount: 1, rootCauseSummary: "Disk pressure from container logs", topScore: 0.64 },
+  { id: "INC-2038", title: "catalog-api elevated p95 latency", severity: "sev3", state: "past", agedOut: true, service: "catalog-api", namespace: "shop", cluster: "prod-us-1", startedAt: iso(410), failureFamily: null, stage: "DIAGNOSING", abstained: false, signalCount: 1, rootCauseSummary: "Cache eviction after config rollout", topScore: 0.78 },
+  { id: "INC-2037", title: "notifications queue backlog", severity: "sev4", state: "past", agedOut: true, service: "notifications", namespace: "platform", cluster: "prod-us-1", startedAt: iso(980), failureFamily: null, stage: "DIAGNOSING", abstained: false, signalCount: 1, rootCauseSummary: "Consumer scaled to 1 replica by HPA misconfig", topScore: 0.69 },
+  { id: "INC-2036", title: "auth-service TLS handshake errors", severity: "sev2", state: "past", agedOut: true, service: "auth-service", namespace: "identity", cluster: "prod-us-1", startedAt: iso(1600), failureFamily: null, stage: "DIAGNOSING", abstained: false, signalCount: 1, rootCauseSummary: "Expired intermediate certificate on sidecar", topScore: 0.91 },
 ];
 
 const detail: IncidentDetail = {
   ...incidents[0]!,
+  fingerprint: "demo:payments-api:oom:0",
+  scope: null,
+  abstainThreshold: 0.35,
+  narrative: null,
+  snapshot: null,
   pipeline: [
-    { id: "ingest", label: "Ingest", status: "done", durationMs: 420 },
-    { id: "detect", label: "Detect", status: "done", durationMs: 180 },
-    { id: "correlate", label: "Correlate", status: "done", durationMs: 960 },
-    { id: "rank", label: "Rank (rules)", status: "done", durationMs: 35 },
-    { id: "reason", label: "Reason (AI)", status: "done", durationMs: 6200 },
-    { id: "propose", label: "Propose fix", status: "running", durationMs: null },
+    { id: "detected", label: "Detected", status: "done", durationMs: null },
+    { id: "context", label: "Context building", status: "done", durationMs: null },
+    { id: "correlating", label: "Correlating", status: "done", durationMs: null },
+    { id: "diagnosing", label: "Diagnosing", status: "done", durationMs: null },
+    { id: "approval", label: "Awaiting approval", status: "running", durationMs: null },
+    { id: "remediating", label: "Remediating", status: "pending", durationMs: null },
+    { id: "verifying", label: "Verifying", status: "pending", durationMs: null },
   ],
+  // Simulated like the rest of this file, and shown under the "Demo data" label.
+  graph: buildPipelineGraph({
+    family: "oom",
+    fingerprint: "demo:payments-api:oom:0",
+    scope: {
+      pod: "payments-api-7d9c",
+      node: "ip-10-0-14-46",
+      upstream: ["checkout-web"],
+      downstream: ["postgres-payments", "card-processor"],
+    },
+    featureCount: 5,
+    enrichmentTicks: 2,
+    sources: { metricQueries: 2, pods: 3, hasLogs: true, traces: 1, k8sEvents: 1 },
+    correlation: {
+      hypotheses: [
+        { category: "memory_regression", score: 0.86 },
+        { category: "connection_leak", score: 0.71 },
+        { category: "upstream_latency", score: 0.12 },
+      ],
+      version: "demo",
+      threshold: 0.35,
+      topCategory: "memory_regression",
+      topScore: 0.86,
+    },
+  }),
   timeline: [
     { id: "t1", at: iso(44), kind: "deploy", title: "Deploy payments-api v2.14.0 (a91f3e2)", severity: "info" },
     { id: "t2", at: iso(39), kind: "k8s_event", title: "payments-api-7d9c OOMKilled", detail: "Container exceeded 1Gi limit", severity: "error" },
@@ -101,9 +108,9 @@ const detail: IncidentDetail = {
     { id: "e5", source: "trace", at: iso(32), resource: "svc/checkout-web", excerpt: "POST /api/checkout → payments-api timeout after 5000ms" },
   ],
   hypotheses: [
-    { id: "h1", title: "Memory regression in ReconcileJob introduced by v2.14.0", confidence: 0.86, origin: "hybrid", evidenceIds: ["e1", "e2"], explanation: "OOMKills begin 5 minutes after the deploy and the job logs a full-table load." },
-    { id: "h2", title: "Connection leak from crash-looping pods exhausts Postgres", confidence: 0.71, origin: "rules", evidenceIds: ["e3"] },
-    { id: "h3", title: "Upstream card processor latency", confidence: 0.12, origin: "ai", evidenceIds: ["e5"] },
+    { id: "h1", title: "Memory regression in ReconcileJob introduced by v2.14.0", score: 0.86, origin: "hybrid", evidenceIds: ["e1", "e2"], explanation: "OOMKills begin 5 minutes after the deploy and the job logs a full-table load." },
+    { id: "h2", title: "Connection leak from crash-looping pods exhausts Postgres", score: 0.71, origin: "rules", evidenceIds: ["e3"] },
+    { id: "h3", title: "Upstream card processor latency", score: 0.12, origin: "ai", evidenceIds: ["e5"] },
   ],
   metrics: [
     series("mem", "payments-api memory", "%", 55, 6, 36, 45),
@@ -117,19 +124,23 @@ const detail: IncidentDetail = {
   ],
 };
 
+/** The demo incident's recorded events, as the dashboard's activity feed shows them. */
+const activity: ActivityEvent[] = [
+  { id: "a1", type: "detected", at: iso(38), incidentId: "INC-2041", label: "Incident detected", detail: "OOMKilled · namespace payments" },
+  { id: "a2", type: "context_built", at: iso(37), incidentId: "INC-2041", label: "Context built (tick 1)" },
+  { id: "a3", type: "correlated", at: iso(36), incidentId: "INC-2041", label: "Correlated (tick 1)", detail: "candidate · Memory exhaustion · score 0.66" },
+  { id: "a4", type: "correlated", at: iso(33), incidentId: "INC-2041", label: "Correlated (tick 2)", detail: "candidate · Memory exhaustion · score 0.86" },
+];
+
 export const fixtures = {
-  overview: (): OverviewSnapshot => ({
-    healthScore: 72,
-    activeIncidents: 3,
-    resolved24h: 3,
-    mttrMinutes: 61,
-    severityCounts: { sev1: 1, sev2: 1, sev3: 1, sev4: 0 },
-    cpu: series("cpu", "CPU", "%", 46, 8, 36, 22),
-    memory: series("mem", "Memory", "%", 58, 5, 36, 28),
-    networkIn: series("in", "Ingress", "MB/s", 120, 25),
-    networkOut: series("out", "Egress", "MB/s", 84, 18),
-    clusters, services,
+  overview: (): DashboardSnapshot => ({
+    activeIncidents: incidents.filter((i) => i.state === "active").length,
+    pastIncidents: incidents.filter((i) => i.state === "past").length,
+    activeWindowMinutes: 30,
     recentIncidents: incidents.slice(0, 5),
+    activity,
+    telemetry: DEMO_TELEMETRY,
+    database: null,
   }),
   incidents: () => incidents,
   incident: (id: string): IncidentDetail | undefined => {
@@ -137,5 +148,5 @@ export const fixtures = {
     const s = incidents.find((i) => i.id === id);
     return s ? { ...detail, ...s, aiExplanation: null } : undefined;
   },
-  infrastructure: (): InfrastructureSnapshot => ({ clusters, nodes, services, topology }),
+  infrastructure: (): TelemetrySnapshot => DEMO_TELEMETRY,
 };

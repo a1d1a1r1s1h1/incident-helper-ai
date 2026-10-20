@@ -1,0 +1,64 @@
+name: CI
+
+# Types, lint, tests, production build and the browser-bundle leak check on every push and
+# pull request. The same commands run locally (see AGENTS.md).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: types, lint, tests, build
+    # Pinned, not ubuntu-latest: GitHub moved that label to Ubuntu 26 on 2026-10-19, and a CI that
+    # changes under us would fail for reasons unrelated to the code. Move this on purpose.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.3"
+
+      # The lockfile is authoritative: a drifting dependency fails here, not in production.
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Types (tsc)
+        run: bunx tsc --noEmit
+
+      # Lint is scoped to the code Claude Code owns (AGENTS.md "Who owns what"): the integration
+      # layer, the tests, and the pages and graph wired to the backend. Lovable's presentation
+      # files (components/dashboard, components/ui, ai-elements, ...) keep their own style and are
+      # still covered by types, tests and the build. Widen this list as they are brought in line.
+      - name: Lint (eslint)
+        run: >
+          bunx eslint
+          src/lib/incidentgpt
+          src/test
+          src/styles.test.ts
+          src/components/monitoring/pipeline-graph.tsx
+          src/routes/_authenticated/dashboard.tsx
+          src/routes/_authenticated/infrastructure.tsx
+          src/routes/_authenticated/incidents.index.tsx
+          'src/routes/_authenticated/incidents.$id.tsx'
+          --ignore-pattern src/lib/incidentgpt/demo-telemetry.ts
+          --ignore-pattern src/lib/incidentgpt/fixtures.ts
+
+      - name: Tests (vitest)
+        run: bun run test
+
+      - name: Build
+        run: bun run build
+
+      # The build must not ship the backend URL/token code or recorded data to the browser.
+      - name: Browser bundle leak check
+        run: node scripts/check-bundle.mjs

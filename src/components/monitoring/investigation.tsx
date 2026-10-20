@@ -6,7 +6,7 @@ import { clock } from "./primitives";
 
 export function PipelineStepper({ stages }: { stages: PipelineStage[] }) {
   return (
-    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
       {stages.map((s, i) => {
         const Icon = s.status === "done" ? CheckCircle2 : s.status === "running" ? Loader2 : s.status === "failed" ? XCircle : Circle;
         return (
@@ -16,7 +16,7 @@ export function PipelineStepper({ stages }: { stages: PipelineStage[] }) {
               <span className="font-mono text-muted-foreground">{i + 1}</span>
               <span className="font-medium">{s.label}</span>
             </div>
-            <div className="mt-1 font-mono text-[10px] text-muted-foreground">{s.durationMs != null ? `${s.durationMs} ms` : s.status}</div>
+            <div className="mt-1 font-mono text-[10px] text-muted-foreground">{s.durationMs != null ? `${s.durationMs} ms` : s.status === "done" ? "reached" : s.status}</div>
           </li>
         );
       })}
@@ -48,9 +48,9 @@ export function EvidenceList({ items, highlight }: { items: Evidence[]; highligh
     <ul className="divide-y rounded-md border font-mono text-xs">
       {items.map((e) => (
         <li key={e.id} className={cn("grid gap-1 px-3 py-2 sm:grid-cols-[60px_80px_180px_1fr]", highlight?.includes(e.id) && "bg-primary/5")}>
-          <span className="text-muted-foreground">{clock(e.at)}</span>
+          <span className="text-muted-foreground">{e.at ? clock(e.at) : "—"}</span>
           <span className="uppercase text-info">{e.source.replace("_", " ")}</span>
-          <span className="truncate text-muted-foreground">{e.resource}</span>
+          <span className="truncate text-muted-foreground" title={e.resource ?? undefined}>{e.resource ?? "no sources"}</span>
           <span className="break-words">{e.excerpt}</span>
         </li>
       ))}
@@ -59,12 +59,13 @@ export function EvidenceList({ items, highlight }: { items: Evidence[]; highligh
 }
 
 export function HypothesisCard({ h, rank, evidence }: { h: Hypothesis; rank: number; evidence: Evidence[] }) {
-  const pct = Math.round(h.confidence * 100);
+  // A weighted-sum score from the rules, shown as a score: it is not a calibrated probability.
+  const pct = Math.round(Math.min(1, Math.max(0, h.score)) * 100);
   return (
     <div className={cn("rounded-md border p-3", rank === 1 && "border-primary/50")}>
       <div className="flex items-start justify-between gap-3">
         <div className="text-sm font-medium"><span className="mr-2 font-mono text-muted-foreground">#{rank}</span>{h.title}</div>
-        <span className="font-mono text-sm tabular-nums">{pct}%</span>
+        <span className="font-mono text-sm tabular-nums" title="Weighted-sum score (0-1), not a probability">{h.score.toFixed(2)}</span>
       </div>
       <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{ width: `${pct}%` }} /></div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
@@ -72,7 +73,7 @@ export function HypothesisCard({ h, rank, evidence }: { h: Hypothesis; rank: num
         {h.evidenceIds.map((id) => <span key={id} className="font-mono text-primary">[{id}]</span>)}
       </div>
       {h.explanation && <p className="mt-2 text-xs text-muted-foreground">{h.explanation}</p>}
-      {evidence.length === 0 && <p className="mt-2 text-xs text-destructive">No supporting evidence attached.</p>}
+      {evidence.length === 0 && <p className="mt-2 text-xs text-muted-foreground">No supporting evidence attached.</p>}
     </div>
   );
 }
