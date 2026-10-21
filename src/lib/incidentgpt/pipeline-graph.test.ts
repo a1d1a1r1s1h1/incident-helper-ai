@@ -281,7 +281,10 @@ describe("remediation as the backend reports it (read-only)", () => {
       ...untouched,
       approval: stage("rejected", "rejected by sam"),
     });
-    expect(node(rejected, "approval")).toMatchObject({ status: "rejected", lines: ["rejected by sam"] });
+    expect(node(rejected, "approval")).toMatchObject({
+      status: "rejected",
+      lines: ["rejected by sam"],
+    });
     expect(current(rejected)).toEqual(["approval"]);
 
     const denied = withRemediation({
@@ -296,7 +299,10 @@ describe("remediation as the backend reports it (read-only)", () => {
       approval: stage("complete", "approved by operator"),
       execution: stage("failed", "forbidden: pods/delete"),
     });
-    expect(node(failed, "execute")).toMatchObject({ status: "failed", lines: ["forbidden: pods/delete"] });
+    expect(node(failed, "execute")).toMatchObject({
+      status: "failed",
+      lines: ["forbidden: pods/delete"],
+    });
     expect(current(failed)).toEqual(["execute"]);
   });
 
@@ -340,7 +346,9 @@ describe("remediation as the backend reports it (read-only)", () => {
       },
     });
     expect(graphSourceOf(parsed).remediation).toEqual(untouched);
-    expect(node(buildPipelineGraph(graphSourceOf(parsed)), "remediation_plan").status).toBe("complete");
+    expect(node(buildPipelineGraph(graphSourceOf(parsed)), "remediation_plan").status).toBe(
+      "complete",
+    );
   });
 
   it("rejects a stage status it does not know, rather than drawing it", () => {

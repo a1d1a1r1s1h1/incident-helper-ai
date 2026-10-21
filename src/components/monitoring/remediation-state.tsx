@@ -51,8 +51,8 @@ export function RemediationState({ stages }: { stages: RemediationStageView[] })
       </ol>
       <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
         <Lock className="size-3" />
-        Read-only: approval and execution happen in the backend console. Nothing here can approve
-        or run anything.
+        Read-only: approval and execution happen in the backend console. Nothing here can approve or
+        run anything.
       </p>
     </div>
   );

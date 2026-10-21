@@ -388,9 +388,7 @@ describe("one incident, with real backend data", () => {
     it("lists the same stages in the Remediation panel, read-only", async () => {
       await show("incident");
       await screen.findByText(detail.narrative.headline);
-      const rows = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-remediation-stage]"),
-      );
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-remediation-stage]"));
       expect(rows.map((row) => [row.dataset.remediationStage, row.dataset.status])).toEqual([
         ["Plan", "complete"],
         ["Policy check", "complete"],
