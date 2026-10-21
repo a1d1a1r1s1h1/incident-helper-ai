@@ -8,8 +8,10 @@
  * - A node says only what a real field of the incident says. No count, score or timing is
  *   made up, and a stage that cannot be seen is "unavailable", not "pending".
  * - Retrieval (RAG) and the LLM are built but not wired into the live pipeline: unavailable.
- * - The read-only API exposes no remediation plan, policy decision, approval, execution or
- *   verification, so those five are unavailable here. Nothing here can approve or run anything.
+ * - The five remediation stages (plan, policy check, approval, execution, verification) show what
+ *   the backend console computed and recorded, read-only: pending until a person and the cluster
+ *   actually acted. A backend that does not report them leaves them unavailable instead.
+ *   Nothing here can approve or run anything.
  *
  * Pure and browser-safe: no I/O, no secrets.
  */
@@ -47,7 +49,23 @@ export interface GraphSource {
     topCategory: string | null;
     topScore: number | null;
   } | null;
+  /**
+   * What the backend recorded about acting on the incident. Omitted or null = the backend did
+   * not say (an older one, or the demo incident), which the graph shows as unavailable.
+   */
+  remediation?: {
+    plan: RemediationStage;
+    policy: RemediationStage;
+    approval: RemediationStage;
+    execution: RemediationStage;
+    verification: RemediationStage;
+  } | null;
 }
+
+export type RemediationStage = {
+  status: "pending" | "complete" | "abstained" | "denied" | "rejected" | "failed";
+  lines: string[];
+};
 
 // Column and row on the canvas, same layout as the console's workspace.
 const STAGES: readonly {
@@ -102,10 +120,27 @@ const NOT_WIRED: Record<string, string> = {
   llm_reasoning: "LLM reasoning not enabled - no confidence computed",
 };
 
-const NOT_EXPOSED = "not exposed by the read-only API";
-const REMEDIATION = ["remediation_plan", "policy_check", "approval", "execute", "verify"] as const;
+const NOT_EXPOSED = "not reported by this backend";
+/** Graph node id for each remediation stage the backend reports. */
+const REMEDIATION = {
+  remediation_plan: "plan",
+  policy_check: "policy",
+  approval: "approval",
+  execute: "execution",
+  verify: "verification",
+} as const;
 
 type Detail = { status: GraphStatus; lines: string[] };
+
+/** A stage that actually ran and produced an outcome (a refusal, a rejection or a failure is an
+ * outcome). Not pending, not empty, not unavailable. */
+export const REACHED: readonly GraphStatus[] = [
+  "complete",
+  "abstained",
+  "denied",
+  "rejected",
+  "failed",
+];
 
 /** `empty` rather than `complete` for a source that returned nothing: "complete" beside a zero
  * would read as "nothing was wrong there", which is a different claim. */
@@ -224,8 +259,11 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
   for (const [id, reason] of Object.entries(NOT_WIRED)) {
     detail[id] = { status: "unavailable", lines: [reason] };
   }
-  for (const id of REMEDIATION) {
-    detail[id] = { status: "unavailable", lines: [NOT_EXPOSED] };
+  for (const [id, key] of Object.entries(REMEDIATION)) {
+    const stage = source.remediation?.[key];
+    detail[id] = stage
+      ? { status: stage.status, lines: stage.lines }
+      : { status: "unavailable", lines: [NOT_EXPOSED] };
   }
 
   const nodes: GraphNode[] = STAGES.map((stage) => ({
@@ -235,9 +273,7 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
   }));
 
   // The furthest stage that actually produced something.
-  const reached = [...nodes]
-    .reverse()
-    .find((n) => n.status === "complete" || n.status === "abstained");
+  const reached = [...nodes].reverse().find((n) => REACHED.includes(n.status));
   (reached ?? nodes[0]!).current = true;
 
   return { nodes, edges: EDGES.map(([from, to]) => ({ from, to })) };
@@ -288,5 +324,6 @@ export function graphSourceOf(api: ApiIncidentDetail): GraphSource {
           topScore: correlation.top_score,
         }
       : null,
+    remediation: api.remediation ?? null,
   };
 }

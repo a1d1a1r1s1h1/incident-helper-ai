@@ -296,7 +296,7 @@ describe("one incident, with real backend data", () => {
       expect(at(id).dataset.status, id).toBe("complete");
     }
 
-    // ...and the part the read-only API cannot show says so, rather than looking pending.
+    // ...and the part this backend does not report says so, rather than looking pending.
     for (const id of [
       "rag",
       "llm_reasoning",
@@ -308,7 +308,7 @@ describe("one incident, with real backend data", () => {
     ]) {
       expect(at(id).dataset.status, id).toBe("unavailable");
     }
-    expect(within(at("approval")).getByText("not exposed by the read-only API")).toBeTruthy();
+    expect(within(at("approval")).getByText("not reported by this backend")).toBeTruthy();
     expect(within(at("llm_reasoning")).getByText(/no confidence computed/)).toBeTruthy();
 
     // One stage is marked as where the incident got to.
@@ -346,6 +346,82 @@ describe("one incident, with real backend data", () => {
     await show("incident");
     await screen.findByText(detail.narrative.headline);
     expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
+  });
+
+  describe("when the backend reports what it planned and recorded", () => {
+    // A freshly diagnosed incident nobody has acted on, exactly as the backend console reports it.
+    const reported = {
+      ...detail,
+      remediation: {
+        plan: { status: "complete", lines: ["restart_pod -> payment", "risk LOW"] },
+        policy: { status: "complete", lines: ["allowed - awaiting human approval", "risk LOW"] },
+        approval: { status: "pending", lines: ["awaiting a human decision"] },
+        execution: { status: "pending", lines: ["nothing approved yet"] },
+        verification: { status: "pending", lines: ["nothing executed yet"] },
+      },
+    };
+    beforeEach(() => {
+      mocks.incident.mockResolvedValue(ok(reported));
+    });
+
+    it("lights the remediation stages in the graph, and leaves the unacted ones pending", async () => {
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+      const at = (id: string) => region.querySelector<HTMLElement>(`[data-node="${id}"]`)!;
+      expect(at("remediation_plan").dataset.status).toBe("complete");
+      expect(within(at("remediation_plan")).getByText("restart_pod -> payment")).toBeTruthy();
+      expect(at("policy_check").dataset.status).toBe("complete");
+      for (const id of ["approval", "execute", "verify"]) {
+        expect(at(id).dataset.status, id).toBe("pending");
+      }
+      // Retrieval and the LLM are still not wired in, and say so.
+      expect(at("rag").dataset.status).toBe("unavailable");
+      expect(at("llm_reasoning").dataset.status).toBe("unavailable");
+      // The incident got as far as the policy check, and no further.
+      expect(at("policy_check").getAttribute("aria-current")).toBe("step");
+      expect(region.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+      // Two more wires carry evidence: diagnosis -> plan -> policy check.
+      expect(region.querySelectorAll("svg path[data-live]")).toHaveLength(15);
+    });
+
+    it("lists the same stages in the Remediation panel, read-only", async () => {
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      const rows = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-remediation-stage]"),
+      );
+      expect(rows.map((row) => [row.dataset.remediationStage, row.dataset.status])).toEqual([
+        ["Plan", "complete"],
+        ["Policy check", "complete"],
+        ["Human approval", "pending"],
+        ["Execution", "pending"],
+        ["Verification", "pending"],
+      ]);
+      expect(within(rows[2]!).getByText("awaiting a human decision")).toBeTruthy();
+      expect(screen.getByText(/Nothing here can approve or run anything/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
+    });
+
+    it("shows a rejection and a failed execution as what they are", async () => {
+      mocks.incident.mockResolvedValue(
+        ok({
+          ...reported,
+          remediation: {
+            ...reported.remediation,
+            approval: { status: "complete", lines: ["approved by operator"] },
+            execution: { status: "failed", lines: ["forbidden: pods/delete"] },
+          },
+        }),
+      );
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      const region = screen.getByRole("region", { name: "Investigation pipeline graph" });
+      const execute = region.querySelector<HTMLElement>('[data-node="execute"]')!;
+      expect(execute.dataset.status).toBe("failed");
+      expect(within(execute).getByText("forbidden: pods/delete")).toBeTruthy();
+      expect(execute.getAttribute("aria-current")).toBe("step");
+    });
   });
 
   it("still shows the incident when only the timeline fails to load", async () => {

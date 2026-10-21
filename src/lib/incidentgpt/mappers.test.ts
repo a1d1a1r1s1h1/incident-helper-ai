@@ -218,9 +218,38 @@ describe("an incident in full", () => {
     expect(view.metrics).toBeNull();
     expect(view.topology).toBeNull();
     expect(view.remediations).toBeNull();
+    // The recorded response predates the remediation-state field: nothing is invented for it.
+    expect(view.remediationState).toBeNull();
     // The live pipeline runs no LLM, so there is no AI explanation to show.
     expect(detail.diagnosis).toBeNull();
     expect(view.aiExplanation).toBeNull();
+  });
+
+  it("shows the backend's remediation stages in order, with its own words, when it reports them", () => {
+    const stages = {
+      plan: { status: "complete", lines: ["restart_pod -> payment", "risk LOW"] },
+      policy: { status: "complete", lines: ["allowed - awaiting human approval", "risk LOW"] },
+      approval: { status: "pending", lines: ["awaiting a human decision"] },
+      execution: { status: "pending", lines: ["nothing approved yet"] },
+      verification: { status: "pending", lines: ["nothing executed yet"] },
+    };
+    const reported = toIncidentDetail(
+      incidentDetailSchema.parse({ ...detailJson, remediation: stages }),
+      events,
+    );
+    expect(reported.remediationState).toEqual([
+      { label: "Plan", status: "complete", lines: ["restart_pod -> payment", "risk LOW"] },
+      {
+        label: "Policy check",
+        status: "complete",
+        lines: ["allowed - awaiting human approval", "risk LOW"],
+      },
+      { label: "Human approval", status: "pending", lines: ["awaiting a human decision"] },
+      { label: "Execution", status: "pending", lines: ["nothing approved yet"] },
+      { label: "Verification", status: "pending", lines: ["nothing executed yet"] },
+    ]);
+    // Lovable's proposal cards need a command and a blast radius the backend does not give.
+    expect(reported.remediations).toBeNull();
   });
 
   it("says so, rather than staying silent, if an AI diagnosis arrives that it cannot display", () => {
