@@ -125,8 +125,13 @@ The hosted Lovable app cannot reach `localhost`. Two ways to run it:
 - **Investigation graph.** The incident page opens with the console's investigation workspace:
   `components/monitoring/pipeline-graph.tsx` draws every pipeline stage as a node joined by wires, built by
   `lib/incidentgpt/pipeline-graph.ts` from the incident's own data. A node says only what a real field says.
-  Retrieval, the LLM and the five remediation stages are "unavailable" (not "pending"): the read-only API does
-  not expose them. A wire animates only where both ends really ran.
+  Retrieval and the LLM are "unavailable" (not "pending"): they are built in the backend but not wired into
+  the live pipeline. The five remediation stages (plan, policy check, approval, execution, verification) show
+  what the backend console computed and recorded, read-only, from the incident detail's `remediation`
+  section; they stay "pending" until a person and the cluster actually acted, and show "unavailable" only for
+  a backend that does not report them. The same stages are listed in the page's Remediation panel
+  (`components/monitoring/remediation-state.tsx`). Nothing here can approve or run anything. A wire animates
+  only where both ends really ran; a policy denial, a rejection and a failed execution count as stages that ran.
 
 ### Who owns what (so the two tools never overwrite each other)
 
@@ -137,5 +142,6 @@ The hosted Lovable app cannot reach `localhost`. Two ways to run it:
 | `src/routeTree.gen.ts` | the build | Regenerate with `bun run build`; never hand-edit. |
 | `src/integrations/**`, `vite.config.ts`, `.lovable/`, `supabase/config.toml`, `drizzle/**` | Lovable-managed | Leave alone for this feature. |
 
-Do not write to the same Git branch at the same time. Whoever is working says so, and the other waits.
-Lovable is currently paused until the project owner confirms Claude Code has finished.
+The project follows `main` (the owner switched Lovable to it on 2026-10-20). Lovable's edits commit there;
+Claude Code works on its own branches and merges by pull request, so keep edits small and never rewrite
+history. Lovable is active for presentation work within the ownership rules above.

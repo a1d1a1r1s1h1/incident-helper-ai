@@ -92,6 +92,20 @@ export const narrativeSchema = z.object({
   contradictions: z.array(z.string()),
 });
 
+export const remediationStageSchema = z.object({
+  status: z.enum(["pending", "complete", "abstained", "denied", "rejected", "failed"]),
+  lines: z.array(z.string()),
+});
+
+// What the backend console planned, allowed, approved, executed and verified. Read-only.
+export const remediationSchema = z.object({
+  plan: remediationStageSchema,
+  policy: remediationStageSchema,
+  approval: remediationStageSchema,
+  execution: remediationStageSchema,
+  verification: remediationStageSchema,
+});
+
 export const incidentDetailSchema = z.object({
   summary: incidentSummarySchema,
   scope: scopeSchema.nullable(),
@@ -101,6 +115,9 @@ export const incidentDetailSchema = z.object({
   narrative: narrativeSchema,
   // The LLM's diagnosis. Null: the live pipeline is rules-only.
   diagnosis: z.record(z.string(), z.json()).nullable(),
+  // Absent from a backend older than the remediation-state endpoint: the graph then shows
+  // those five stages as unavailable instead of guessing.
+  remediation: remediationSchema.nullish(),
   snapshot: z
     .object({ evidence_snapshot_id: z.string(), snapshot_hash: z.string().nullable() })
     .nullable(),

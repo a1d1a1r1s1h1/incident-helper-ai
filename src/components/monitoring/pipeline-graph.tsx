@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { GraphNode, GraphStatus, PipelineGraph } from "@/lib/incidentgpt/contracts";
+import { REACHED } from "@/lib/incidentgpt/pipeline-graph";
 
 /**
  * The investigation graph: every stage of the backend's incident pipeline as a node, joined by
@@ -49,6 +50,23 @@ const STATUS_STYLE: Record<GraphStatus, { card: string; chip: string; swatch: st
     chip: "text-warning ring-warning/40",
     swatch: "border-warning bg-warning/30",
   },
+  // A policy refusal and a person's rejection are guards doing their job: the same amber as an
+  // abstention. A failed stage is the one that went wrong.
+  denied: {
+    card: "border-warning/60 bg-card",
+    chip: "text-warning ring-warning/40",
+    swatch: "border-warning bg-warning/30",
+  },
+  rejected: {
+    card: "border-warning/60 bg-card",
+    chip: "text-warning ring-warning/40",
+    swatch: "border-warning bg-warning/30",
+  },
+  failed: {
+    card: "border-destructive/60 bg-card",
+    chip: "text-destructive ring-destructive/40",
+    swatch: "border-destructive bg-destructive/30",
+  },
   unavailable: {
     card: "border-dashed border-border bg-card/40 text-muted-foreground",
     chip: "text-muted-foreground ring-border",
@@ -62,7 +80,6 @@ const ZOOMS = [0.5, 0.75, 1, 1.25];
 const x = (node: GraphNode) => node.column * COLUMN + PAD;
 const y = (node: GraphNode) => node.row * ROW + PAD + LANE_BAND;
 
-const REACHED: GraphStatus[] = ["complete", "abstained"];
 /** Evidence flowed along a wire only if its source produced something and its target ran. */
 const isLive = (from: GraphNode, to: GraphNode) =>
   REACHED.includes(from.status) && (REACHED.includes(to.status) || to.status === "empty");

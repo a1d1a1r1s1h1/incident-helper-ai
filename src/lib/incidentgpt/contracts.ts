@@ -110,7 +110,18 @@ export interface PipelineStage {
  *   abstained    ran, and declined to conclude
  *   unavailable  not built, or not visible through the read-only API (never "coming next")
  */
-export type GraphStatus = "complete" | "empty" | "pending" | "abstained" | "unavailable";
+export type GraphStatus =
+  | "complete"
+  | "empty"
+  | "pending"
+  | "abstained"
+  // The remediation stages' real outcomes, as the backend records them: the policy engine
+  // refused the plan (denied), a person declined it (rejected), or it ran and did not work
+  // (failed). Each is something that happened, so each counts as a stage that was reached.
+  | "denied"
+  | "rejected"
+  | "failed"
+  | "unavailable";
 export type GraphGroup = "detect" | "telemetry" | "context" | "correlate" | "reason" | "remediate";
 export interface GraphNode {
   id: string;
@@ -163,6 +174,14 @@ export interface RemediationProposal {
   verification: "not_started" | "passed" | "failed";
 }
 
+/** One remediation stage as the backend console reports it. Read-only: pending until a person and
+ * the cluster actually acted. */
+export interface RemediationStageView {
+  label: string;
+  status: "pending" | "complete" | "abstained" | "denied" | "rejected" | "failed";
+  lines: string[];
+}
+
 export interface IncidentScope {
   pod: string | null;
   node: string | null;
@@ -200,8 +219,12 @@ export interface IncidentDetail extends IncidentSummary {
   /** Not provided by the backend: `null` in live data. */
   topology: TopologyGraph | null;
   aiExplanation?: string | null; // only rendered when supplied by backend
-  /** Not provided by the read-only API: `null` in live data. Approval and execution stay disabled. */
+  /** Lovable's proposal cards (a command, a blast radius). The backend provides neither: `null`
+   * in live data. Approval and execution stay disabled. */
   remediations: RemediationProposal[] | null;
+  /** What the backend console planned, allowed, approved, executed and verified: read-only.
+   * `null` when the backend does not report it (an older one, or the demo incident). */
+  remediationState: RemediationStageView[] | null;
 }
 
 /* ------------------------------------------------------------------------------------

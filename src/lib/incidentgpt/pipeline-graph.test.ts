@@ -3,7 +3,13 @@ import detailJson from "./fixtures/incident-detail.json";
 import eventsJson from "./fixtures/incident-events.json";
 import type { GraphNode, PipelineGraph } from "./contracts";
 import { toIncidentDetail } from "./mappers";
-import { buildPipelineGraph, graphSourceOf, type GraphSource } from "./pipeline-graph";
+import {
+  REACHED,
+  buildPipelineGraph,
+  graphSourceOf,
+  type GraphSource,
+  type RemediationStage,
+} from "./pipeline-graph";
 import { incidentDetailSchema, incidentEventListSchema } from "./schemas";
 
 // The recorded detail is a REAL backend response; the graph is checked against it, not against
@@ -103,11 +109,13 @@ describe("the investigation graph of a real incident", () => {
     expect(node(graph, "llm_reasoning").lines.join(" ")).toMatch(/no confidence computed/);
   });
 
-  it("marks every remediation stage unavailable: the read-only API cannot show them", () => {
+  it("marks every remediation stage unavailable when the backend does not report them", () => {
+    // The recorded response predates the remediation-state field.
+    expect(detail.remediation).toBeUndefined();
     for (const id of REMEDIATION) {
       expect(node(graph, id)).toMatchObject({
         status: "unavailable",
-        lines: ["not exposed by the read-only API"],
+        lines: ["not reported by this backend"],
       });
     }
   });
@@ -196,7 +204,7 @@ describe("no variation can make the graph claim work that did not happen", () =>
   };
 
   for (const [name, g] of Object.entries(variations)) {
-    it(`${name}: remediation, retrieval and the LLM are always unavailable`, () => {
+    it(`${name}: retrieval and the LLM are always unavailable, and so is remediation the backend did not report`, () => {
       for (const id of [...REMEDIATION, "rag", "llm_reasoning"]) {
         expect(node(g, id).status, id).toBe("unavailable");
       }
@@ -214,6 +222,142 @@ describe("no variation can make the graph claim work that did not happen", () =>
     const text = variations["no context"]!.nodes.flatMap((n) => n.lines).join("\n");
     expect(text).not.toMatch(/score \d/);
     expect(text).not.toMatch(/\d\.\d\d/);
+  });
+});
+
+describe("remediation as the backend reports it (read-only)", () => {
+  const stage = (status: RemediationStage["status"], ...lines: string[]): RemediationStage => ({
+    status,
+    lines,
+  });
+  // What the backend console says about a freshly diagnosed incident nobody has acted on.
+  const untouched = {
+    plan: stage("complete", "restart_pod -> payment", "risk LOW"),
+    policy: stage("complete", "allowed - awaiting human approval", "risk LOW"),
+    approval: stage("pending", "awaiting a human decision"),
+    execution: stage("pending", "nothing approved yet"),
+    verification: stage("pending", "nothing executed yet"),
+  };
+  const withRemediation = (remediation: GraphSource["remediation"]) => withSource({ remediation });
+  const current = (g: PipelineGraph) => g.nodes.filter((n) => n.current).map((n) => n.id);
+
+  it("shows what the backend reported for each stage, word for word", () => {
+    const g = withRemediation(untouched);
+    expect(node(g, "remediation_plan")).toMatchObject({
+      status: "complete",
+      lines: ["restart_pod -> payment", "risk LOW"],
+    });
+    expect(node(g, "policy_check")).toMatchObject({
+      status: "complete",
+      lines: ["allowed - awaiting human approval", "risk LOW"],
+    });
+    for (const id of ["approval", "execute", "verify"]) {
+      expect(node(g, id).status, id).toBe("pending");
+    }
+    // Retrieval and the LLM stay unavailable: only remediation was reported.
+    expect(node(g, "rag").status).toBe("unavailable");
+    expect(node(g, "llm_reasoning").status).toBe("unavailable");
+  });
+
+  it("marks the incident as having got to the policy check, not to a stage nobody ran", () => {
+    expect(current(withRemediation(untouched))).toEqual(["policy_check"]);
+  });
+
+  it("follows a plan that was approved, executed and verified to the end", () => {
+    const g = withRemediation({
+      ...untouched,
+      approval: stage("complete", "approved by operator"),
+      execution: stage("complete", "restart_pod applied to payment-abc"),
+      verification: stage("complete", "trigger signal recovered", "no new critical alerts"),
+    });
+    for (const id of ["remediation_plan", "policy_check", "approval", "execute", "verify"]) {
+      expect(node(g, id).status, id).toBe("complete");
+    }
+    expect(current(g)).toEqual(["verify"]);
+  });
+
+  it("shows a rejection, a policy denial and a failed execution as outcomes that happened", () => {
+    const rejected = withRemediation({
+      ...untouched,
+      approval: stage("rejected", "rejected by sam"),
+    });
+    expect(node(rejected, "approval")).toMatchObject({
+      status: "rejected",
+      lines: ["rejected by sam"],
+    });
+    expect(current(rejected)).toEqual(["approval"]);
+
+    const denied = withRemediation({
+      ...untouched,
+      policy: stage("denied", "rate limit reached: 3 remediation attempt(s)"),
+    });
+    expect(node(denied, "policy_check").status).toBe("denied");
+    expect(current(denied)).toEqual(["policy_check"]);
+
+    const failed = withRemediation({
+      ...untouched,
+      approval: stage("complete", "approved by operator"),
+      execution: stage("failed", "forbidden: pods/delete"),
+    });
+    expect(node(failed, "execute")).toMatchObject({
+      status: "failed",
+      lines: ["forbidden: pods/delete"],
+    });
+    expect(current(failed)).toEqual(["execute"]);
+  });
+
+  it("shows a category with no automated action as abstained, not as pending", () => {
+    const g = withRemediation({
+      ...untouched,
+      plan: stage("abstained", "no automated action for this category"),
+      policy: stage("pending", "nothing to check yet"),
+    });
+    expect(node(g, "remediation_plan").status).toBe("abstained");
+    expect(node(g, "policy_check").status).toBe("pending");
+  });
+
+  it("counts a refusal, a rejection and a failure as stages that were reached", () => {
+    for (const status of ["complete", "abstained", "denied", "rejected", "failed"] as const) {
+      expect(REACHED).toContain(status);
+    }
+    for (const status of ["pending", "empty", "unavailable"] as const) {
+      expect(REACHED).not.toContain(status);
+    }
+  });
+
+  it("leaves the five stages unavailable when the backend reports nothing, even for null", () => {
+    for (const remediation of [undefined, null]) {
+      const g = withRemediation(remediation);
+      for (const id of REMEDIATION) {
+        expect(node(g, id).status, id).toBe("unavailable");
+      }
+    }
+  });
+
+  it("reads the stages from an API response", () => {
+    const parsed = incidentDetailSchema.parse({
+      ...detailJson,
+      remediation: {
+        plan: untouched.plan,
+        policy: untouched.policy,
+        approval: untouched.approval,
+        execution: untouched.execution,
+        verification: untouched.verification,
+      },
+    });
+    expect(graphSourceOf(parsed).remediation).toEqual(untouched);
+    expect(node(buildPipelineGraph(graphSourceOf(parsed)), "remediation_plan").status).toBe(
+      "complete",
+    );
+  });
+
+  it("rejects a stage status it does not know, rather than drawing it", () => {
+    expect(
+      incidentDetailSchema.safeParse({
+        ...detailJson,
+        remediation: { ...untouched, plan: { status: "running", lines: [] } },
+      }).success,
+    ).toBe(false);
   });
 });
 

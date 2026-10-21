@@ -122,6 +122,9 @@ const detail: IncidentDetail = {
     { id: "r1", action: "rollback_deployment", target: "deployment/payments-api → v2.13.2", rationale: "Removes the regressed ReconcileJob; restores last known-good image.", command: "kubectl rollout undo deployment/payments-api -n payments --to-revision=41", policy: { allowed: true, reasons: ["Action in approved catalogue", "Single deployment blast radius", "Prior revision healthy for 7d"], blastRadius: "deployment" }, approval: "pending", execution: "not_started", verification: "not_started" },
     { id: "r2", action: "scale_replicas", target: "deployment/payments-api → 6", rationale: "Spread load while rollback proceeds.", command: "kubectl scale deployment/payments-api -n payments --replicas=6", policy: { allowed: false, reasons: ["Would increase Postgres connections during exhaustion"], blastRadius: "deployment" }, approval: "pending", execution: "not_started", verification: "not_started" },
   ],
+  // The demo's proposals above are Lovable's illustration; the backend's own stage report is not
+  // invented for it.
+  remediationState: null,
 };
 
 /** The demo incident's recorded events, as the dashboard's activity feed shows them. */

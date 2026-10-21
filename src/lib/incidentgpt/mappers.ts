@@ -30,6 +30,7 @@ import type {
   IncidentScope,
   IncidentSummary,
   PipelineStage,
+  RemediationStageView,
   TimelineEvent,
 } from "./contracts";
 import { formatValue, humanize } from "./format";
@@ -242,6 +243,26 @@ function toNarrative(api: ApiIncidentDetail): IncidentNarrative {
   };
 }
 
+const REMEDIATION_STAGES = [
+  ["plan", "Plan"],
+  ["policy", "Policy check"],
+  ["approval", "Human approval"],
+  ["execution", "Execution"],
+  ["verification", "Verification"],
+] as const;
+
+/** What the backend console planned, allowed, approved, executed and verified; null if it did not say. */
+function toRemediationState(
+  remediation: ApiIncidentDetail["remediation"],
+): RemediationStageView[] | null {
+  if (!remediation) return null;
+  return REMEDIATION_STAGES.map(([key, label]) => ({
+    label,
+    status: remediation[key].status,
+    lines: remediation[key].lines,
+  }));
+}
+
 /** The LLM diagnosis. The live pipeline is rules-only, so this is normally null. */
 function toAiExplanation(diagnosis: ApiIncidentDetail["diagnosis"]): string | null {
   if (diagnosis === null) return null;
@@ -278,7 +299,8 @@ export function toIncidentDetail(
     metrics: null, // the backend does not serve metrics
     topology: null, // the backend does not serve a topology graph
     aiExplanation: toAiExplanation(api.diagnosis),
-    remediations: null, // the read-only API exposes no remediation proposals
+    remediations: null, // the backend provides no proposal cards (no command, no blast radius)
+    remediationState: toRemediationState(api.remediation),
   };
 }
 

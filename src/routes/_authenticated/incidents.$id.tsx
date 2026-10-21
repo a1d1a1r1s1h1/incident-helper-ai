@@ -21,6 +21,7 @@ import {
   TopologyMap,
 } from "@/components/monitoring/investigation";
 import { PipelineGraphView } from "@/components/monitoring/pipeline-graph";
+import { RemediationState } from "@/components/monitoring/remediation-state";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
 
 export const Route = createFileRoute("/_authenticated/incidents/$id")({
@@ -260,10 +261,12 @@ function Investigation() {
                           <RemediationCard key={r.id} r={r} />
                         ))}
                       </div>
+                    ) : d.remediationState ? (
+                      <RemediationState stages={d.remediationState} />
                     ) : (
                       <Unavailable
                         what="Remediation proposals"
-                        note="The read-only API exposes none. Approval and execution stay disabled until the secure backend approval workflow exists."
+                        note="This backend does not report them. Approval and execution stay disabled until the secure backend approval workflow exists."
                       />
                     )}
                   </Panel>
