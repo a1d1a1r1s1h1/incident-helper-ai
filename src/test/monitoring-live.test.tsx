@@ -134,10 +134,24 @@ describe.skipIf(!enabled)("Lovable's pages rendering the live FastAPI backend", 
     expect(diagnosis?.getAttribute("data-status")).toBe(
       !oracle.correlation ? "pending" : top ? "complete" : "abstained",
     );
-    for (const id of ["remediation_plan", "approval", "execute", "verify"]) {
-      expect(region.querySelector(`[data-node="${id}"]`)?.getAttribute("data-status")).toBe(
-        "unavailable",
+    // The five remediation stages show what the backend reported, word for word; against a
+    // backend that does not report them (an older one) they are unavailable, never guessed.
+    const reported = oracle.remediation;
+    const stages = [
+      ["remediation_plan", "plan"],
+      ["policy_check", "policy"],
+      ["approval", "approval"],
+      ["execute", "execution"],
+      ["verify", "verification"],
+    ] as const;
+    for (const [id, key] of stages) {
+      const node = region.querySelector(`[data-node="${id}"]`);
+      expect(node?.getAttribute("data-status"), id).toBe(
+        reported ? reported[key].status : "unavailable",
       );
+      for (const line of reported?.[key].lines ?? []) {
+        expect(node?.textContent ?? "", id).toContain(line);
+      }
     }
     expect(container.textContent).not.toMatch(/resolved|mitigated|demo data/i);
     expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
