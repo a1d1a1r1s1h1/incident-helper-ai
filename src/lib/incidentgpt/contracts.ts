@@ -135,6 +135,9 @@ export interface GraphNode {
   lines: string[];
   /** The furthest stage that actually produced something: where attention belongs. */
   current: boolean;
+  /** True for the retrieval and LLM stages when they show a shadow run: the model ran beside the
+   * pipeline and fed nothing downstream, so the wire out of it is never drawn as live. */
+  shadow?: boolean;
 }
 export interface PipelineGraph {
   nodes: GraphNode[];
@@ -182,6 +185,40 @@ export interface RemediationStageView {
   lines: string[];
 }
 
+/**
+ * What an LLM said about an incident when it was run BESIDE the pipeline (shadow). It is not the
+ * diagnosis: the diagnosis is the rules'. Shown only labelled, next to what the rules concluded.
+ */
+export interface ShadowView {
+  provider: string | null;
+  model: string | null;
+  promptVersion: string | null;
+  generatedAt: string | null;
+  durationSeconds: number | null;
+  /** "confirm_candidate", "abstain", ... as the reasoning engine names it. */
+  decision: string | null;
+  selectedHypothesis: string | null;
+  alternativeHypothesis: string | null;
+  confidence: number | null;
+  needsMoreData: boolean | null;
+  rationale: string | null;
+  supportingEvidence: string[];
+  contradictoryEvidence: string[];
+  /** Whether every id it cited exists in this incident's real evidence. null = not reported. */
+  grounded: boolean | null;
+  groundingProblems: string[];
+  retrieval: {
+    enabled: boolean;
+    error: boolean;
+    chunks: number;
+    knowledgeVersions: string[];
+  } | null;
+  /** The rules' top category, for the side-by-side. null when the rules named none (abstained). */
+  rulesCategory: string | null;
+  /** Did the LLM pick the same cause as the rules? null when either side named none. */
+  agreesWithRules: boolean | null;
+}
+
 export interface IncidentScope {
   pod: string | null;
   node: string | null;
@@ -225,6 +262,10 @@ export interface IncidentDetail extends IncidentSummary {
   /** What the backend console planned, allowed, approved, executed and verified: read-only.
    * `null` when the backend does not report it (an older one, or the demo incident). */
   remediationState: RemediationStageView[] | null;
+  /** The LLM's separate, labelled opinion (shadow mode). `null` when none was recorded: the
+   * worker is off, has not reached this incident yet, or the backend does not report it. It is
+   * never the diagnosis, and `aiExplanation` stays `null` because of it. */
+  shadow: ShadowView | null;
 }
 
 /* ------------------------------------------------------------------------------------

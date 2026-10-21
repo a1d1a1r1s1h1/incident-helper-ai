@@ -35,6 +35,7 @@ import type {
 } from "./contracts";
 import { formatValue, humanize } from "./format";
 import { buildPipelineGraph, graphSourceOf } from "./pipeline-graph";
+import { shadowViewOf } from "./shadow";
 import type {
   Infrastructure as ApiInfrastructure,
   ResourceMetrics as ApiResourceMetrics,
@@ -166,6 +167,23 @@ function describeEvent(eventType: string, payload: unknown): { title: string; de
       return {
         title: "Evidence snapshot frozen",
         detail: hash ? `sha256 ${hash.slice(0, 12)}…` : undefined,
+      };
+    }
+    // An LLM run beside the pipeline. Titled as shadow so it is never read as the diagnosis.
+    case "reasoning_shadow": {
+      const result = asObject(body?.result);
+      const picked = asString(result?.selected_hypothesis);
+      const abstained = asString(result?.decision) === "abstain";
+      return {
+        title: "LLM shadow result",
+        detail: `${abstained ? "abstained" : picked ? humanize(picked) : "no cause named"} · not the diagnosis`,
+      };
+    }
+    case "reasoning_shadow_failed": {
+      const error = asString(body?.error);
+      return {
+        title: "LLM shadow run failed",
+        detail: error ? error.slice(0, 160) : undefined,
       };
     }
     default:
@@ -301,6 +319,7 @@ export function toIncidentDetail(
     aiExplanation: toAiExplanation(api.diagnosis),
     remediations: null, // the backend provides no proposal cards (no command, no blast radius)
     remediationState: toRemediationState(api.remediation),
+    shadow: shadowViewOf(api.shadow, api.correlation?.top_category ?? null),
   };
 }
 

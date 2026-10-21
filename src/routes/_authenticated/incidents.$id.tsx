@@ -22,6 +22,7 @@ import {
 } from "@/components/monitoring/investigation";
 import { PipelineGraphView } from "@/components/monitoring/pipeline-graph";
 import { RemediationState } from "@/components/monitoring/remediation-state";
+import { ShadowReasoning } from "@/components/monitoring/shadow-reasoning";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
 
 export const Route = createFileRoute("/_authenticated/incidents/$id")({
@@ -101,6 +102,9 @@ function Investigation() {
                   Where this incident got to in the backend's pipeline. Each stage shows only what
                   the backend recorded for it; stages the read-only API does not expose are marked
                   unavailable, never estimated.
+                  {d.shadow
+                    ? " Dashed cards are shadow: an LLM run beside the pipeline, not part of the diagnosis."
+                    : ""}
                 </p>
               </Panel>
 
@@ -177,6 +181,8 @@ function Investigation() {
                   <Panel title="AI explanation">
                     {d.aiExplanation ? (
                       <p className="text-sm leading-relaxed">{d.aiExplanation}</p>
+                    ) : d.shadow ? (
+                      <ShadowReasoning shadow={d.shadow} />
                     ) : (
                       <p className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Sparkles className="size-4" />

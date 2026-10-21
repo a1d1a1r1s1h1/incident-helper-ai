@@ -132,6 +132,14 @@ The hosted Lovable app cannot reach `localhost`. Two ways to run it:
   a backend that does not report them. The same stages are listed in the page's Remediation panel
   (`components/monitoring/remediation-state.tsx`). Nothing here can approve or run anything. A wire animates
   only where both ends really ran; a policy denial, a rejection and a failed execution count as stages that ran.
+- **Shadow LLM.** The backend can run retrieval and an LLM *beside* its pipeline (ADR-007 in the backend
+  repo): an optional worker, off by default, that records what the model said and changes nothing the
+  pipeline decided. The incident detail's `shadow` section (null when none) lights the Retrieval and LLM nodes
+  (dashed, labelled "shadow - not the diagnosis") and fills the page's "AI explanation" panel
+  (`components/monitoring/shadow-reasoning.tsx`) next to what the rules concluded. It is NEVER the diagnosis:
+  `diagnosis` and `aiExplanation` stay null, the wire from the LLM into the diagnosis never animates
+  (`wireIsLive`), and a shadow stage is never the "current" one. Text a model wrote is rendered as text only.
+  The mapping from the API is `lib/incidentgpt/shadow.ts`.
 
 ### Who owns what (so the two tools never overwrite each other)
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { GraphNode, GraphStatus, PipelineGraph } from "@/lib/incidentgpt/contracts";
-import { REACHED } from "@/lib/incidentgpt/pipeline-graph";
+import { wireIsLive } from "@/lib/incidentgpt/pipeline-graph";
 
 /**
  * The investigation graph: every stage of the backend's incident pipeline as a node, joined by
@@ -10,7 +10,8 @@ import { REACHED } from "@/lib/incidentgpt/pipeline-graph";
  * from the same real data (see lib/incidentgpt/pipeline-graph.ts for what each node may say).
  *
  * A wire animates only where evidence really flowed: both ends reached. Animating a wire into a
- * stage that never ran would show data moving where none did.
+ * stage that never ran would show data moving where none did. A shadow stage (the LLM run beside
+ * the pipeline) has a dashed border, and its wire into the diagnosis never animates.
  */
 
 const COLUMN = 260;
@@ -80,10 +81,6 @@ const ZOOMS = [0.5, 0.75, 1, 1.25];
 const x = (node: GraphNode) => node.column * COLUMN + PAD;
 const y = (node: GraphNode) => node.row * ROW + PAD + LANE_BAND;
 
-/** Evidence flowed along a wire only if its source produced something and its target ran. */
-const isLive = (from: GraphNode, to: GraphNode) =>
-  REACHED.includes(from.status) && (REACHED.includes(to.status) || to.status === "empty");
-
 export function PipelineGraphView({ graph }: { graph: PipelineGraph }) {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const width = Math.max(...graph.nodes.map(x)) + NODE_W + PAD;
@@ -118,7 +115,7 @@ export function PipelineGraphView({ graph }: { graph: PipelineGraph }) {
     return [
       {
         key: `${edge.from}->${edge.to}`,
-        live: isLive(from, to),
+        live: wireIsLive(from, to),
         d: `M ${x1} ${y1} C ${x1 + grip} ${y1}, ${x2 - grip} ${y2}, ${x2} ${y2}`,
       },
     ];
@@ -207,10 +204,12 @@ export function PipelineGraphView({ graph }: { graph: PipelineGraph }) {
                     key={node.id}
                     data-node={node.id}
                     data-status={node.status}
+                    data-shadow={node.shadow || undefined}
                     aria-current={node.current ? "step" : undefined}
                     className={cn(
                       "absolute overflow-hidden rounded-md border px-3 py-2",
                       style.card,
+                      node.shadow && "border-dashed",
                       node.current && "ring-2 ring-primary",
                     )}
                     style={{ left: x(node), top: y(node), width: NODE_W, height: NODE_H }}

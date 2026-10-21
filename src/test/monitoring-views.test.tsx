@@ -422,6 +422,141 @@ describe("one incident, with real backend data", () => {
     });
   });
 
+  describe("when an LLM was run beside the pipeline (shadow)", () => {
+    const run = {
+      mode: "shadow",
+      configuration: "full",
+      generated_at: "2026-10-21T21:00:00+00:00",
+      duration_seconds: 31.4,
+      provider: "ollama",
+      model: "qwen2.5:7b-instruct",
+      prompt_version: "1.0",
+      decision: "confirm_candidate",
+      selected_hypothesis: "memory_exhaustion",
+      alternative_hypothesis: "cpu_throttling",
+      reasoning_confidence: 0.85,
+      needs_more_data: false,
+      rationale: "Repeated OOM kills on the payment container.",
+      supporting_evidence: ["k8s_resource_event:2508"],
+      contradictory_evidence: [],
+      grounded: true,
+      grounding_problems: [],
+      evidence_calls: 1,
+      retrieval: {
+        enabled: true,
+        error: false,
+        categories: ["memory_exhaustion"],
+        chunk_ids: ["memory_exhaustion#0", "memory_exhaustion#1"],
+        knowledge_versions: ["1.0"],
+      },
+    };
+    const withRun = (change: Record<string, unknown> = {}) =>
+      mocks.incident.mockResolvedValue(ok({ ...detail, shadow: { ...run, ...change } }));
+    const region = () => screen.getByRole("region", { name: "Investigation pipeline graph" });
+    const at = (id: string) => region().querySelector<HTMLElement>(`[data-node="${id}"]`)!;
+
+    it("lights retrieval and the LLM in the graph, dashed and labelled shadow", async () => {
+      withRun();
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      for (const id of ["rag", "llm_reasoning"]) {
+        expect(at(id).dataset.status, id).toBe("complete");
+        expect(at(id).dataset.shadow, id).toBe("true");
+        expect(at(id).className, id).toContain("border-dashed");
+        expect(within(at(id)).getByText("shadow - not the diagnosis")).toBeTruthy();
+      }
+      expect(within(at("rag")).getByText("2 runbook chunks")).toBeTruthy();
+      expect(
+        within(at("llm_reasoning")).getByText("selected Memory exhaustion (0.85)"),
+      ).toBeTruthy();
+      // The diagnosis is still the rules'.
+      expect(within(at("diagnosis")).getByText("rules only - no LLM involved")).toBeTruthy();
+      expect(at("diagnosis").dataset.shadow).toBeUndefined();
+      expect(at("diagnosis").getAttribute("aria-current")).toBe("step");
+      expect(screen.getByText(/Dashed cards are shadow/)).toBeTruthy();
+    });
+
+    it("animates the wires inside the shadow branch but never the one into the diagnosis", async () => {
+      withRun();
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      // The 13 of the rules' path, plus hypotheses -> retrieval, hypotheses -> LLM, retrieval -> LLM.
+      expect(region().querySelectorAll("svg path[data-live]")).toHaveLength(16);
+      expect(region().querySelectorAll("svg path")).toHaveLength(22);
+    });
+
+    it("shows what the LLM said next to what the rules concluded, as shadow", async () => {
+      withRun();
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      const panel = document.querySelector<HTMLElement>("[data-shadow-reasoning]")!;
+      expect(panel).toBeTruthy();
+      expect(within(panel).getByText("shadow")).toBeTruthy();
+      expect(
+        within(panel).getByText(/This is not the diagnosis, and nothing acted on it/),
+      ).toBeTruthy();
+      expect(within(panel).getByText("Rules (the diagnosis)")).toBeTruthy();
+      expect(within(panel).getByText("Memory exhaustion (confidence 0.85)")).toBeTruthy();
+      expect(within(panel).getByText("The LLM and the rules named the same cause.")).toBeTruthy();
+      expect(within(panel).getByText("Repeated OOM kills on the payment container.")).toBeTruthy();
+      expect(within(panel).getByText("k8s_resource_event:2508")).toBeTruthy();
+      expect(
+        within(panel).getByText("Every id it cited exists in this incident's evidence."),
+      ).toBeTruthy();
+      expect(panel.textContent).toContain("ollama:qwen2.5:7b-instruct");
+      expect(panel.textContent).toContain("2 runbook chunks (knowledge 1.0)");
+      // It is not an "AI explanation supplied by the backend": that message is replaced, not echoed.
+      expect(screen.queryByText(/No AI explanation supplied by the backend/)).toBeNull();
+    });
+
+    it("says when the LLM disagreed with the rules, and when its citations were not real", async () => {
+      withRun({
+        selected_hypothesis: "cpu_throttling",
+        grounded: false,
+        grounding_problems: [
+          "cited evidence reference ids that do not exist: k8s_resource_event:999",
+        ],
+      });
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      const panel = document.querySelector<HTMLElement>("[data-shadow-reasoning]")!;
+      expect(
+        within(panel).getByText("The LLM named a different cause from the rules."),
+      ).toBeTruthy();
+      expect(panel.textContent).toMatch(
+        /Not grounded: cited evidence reference ids that do not exist/,
+      );
+      expect(within(at("llm_reasoning")).getByText("citations NOT grounded")).toBeTruthy();
+    });
+
+    it("shows an abstaining LLM as abstained, with no comparison", async () => {
+      withRun({ decision: "abstain", selected_hypothesis: null, reasoning_confidence: 0 });
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      const panel = document.querySelector<HTMLElement>("[data-shadow-reasoning]")!;
+      expect(within(panel).getByText("Abstained")).toBeTruthy();
+      expect(within(panel).getByText("No comparison: one side named no cause.")).toBeTruthy();
+      expect(at("llm_reasoning").dataset.status).toBe("abstained");
+    });
+
+    it("renders text a model wrote as text, never as markup", async () => {
+      withRun({ rationale: '<img src="x" onerror="alert(1)"> <b>trust me</b>' });
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      const panel = document.querySelector<HTMLElement>("[data-shadow-reasoning]")!;
+      expect(panel.querySelector("img")).toBeNull();
+      expect(panel.querySelector("b")).toBeNull();
+      expect(panel.textContent).toContain('<img src="x" onerror="alert(1)"> <b>trust me</b>');
+    });
+
+    it("keeps remediation read-only", async () => {
+      withRun();
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
+    });
+  });
+
   it("still shows the incident when only the timeline fails to load", async () => {
     mocks.events.mockResolvedValue(
       fail("upstream", "The IncidentGPT backend returned an error (HTTP 500)"),
