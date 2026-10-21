@@ -7,7 +7,9 @@
  *
  * - A node says only what a real field of the incident says. No count, score or timing is
  *   made up, and a stage that cannot be seen is "unavailable", not "pending".
- * - Retrieval (RAG) and the LLM are built but not wired into the live pipeline: unavailable.
+ * - Retrieval (RAG) and the LLM are built but not wired into the live pipeline: unavailable, unless
+ *   the backend ran them in shadow mode beside it. Then they show that run, labelled shadow, and
+ *   the wire out of the LLM into the diagnosis stays dark: the diagnosis is the rules'.
  * - The five remediation stages (plan, policy check, approval, execution, verification) show what
  *   the backend console computed and recorded, read-only: pending until a person and the cluster
  *   actually acted. A backend that does not report them leaves them unavailable instead.
@@ -15,9 +17,10 @@
  *
  * Pure and browser-safe: no I/O, no secrets.
  */
-import type { GraphGroup, GraphNode, GraphStatus, PipelineGraph } from "./contracts";
+import type { GraphGroup, GraphNode, GraphStatus, PipelineGraph, ShadowView } from "./contracts";
 import { humanize } from "./format";
 import type { IncidentDetail as ApiIncidentDetail } from "./schemas";
+import { shadowViewOf } from "./shadow";
 
 /** What the graph needs from an incident, independent of where it came from (live API or demo). */
 export interface GraphSource {
@@ -60,6 +63,11 @@ export interface GraphSource {
     execution: RemediationStage;
     verification: RemediationStage;
   } | null;
+  /**
+   * An LLM run beside the pipeline (shadow). Omitted or null = none was recorded, which the graph
+   * shows as retrieval and the LLM not enabled.
+   */
+  shadow?: ShadowView | null;
 }
 
 export type RemediationStage = {
@@ -130,7 +138,53 @@ const REMEDIATION = {
   verify: "verification",
 } as const;
 
-type Detail = { status: GraphStatus; lines: string[] };
+type Detail = { status: GraphStatus; lines: string[]; shadow?: boolean };
+
+const SHADOW_NOTE = "shadow - not the diagnosis";
+
+/** Retrieval and the LLM as a shadow run shows them. Every line comes from a field of the run. */
+function shadowNodes(shadow: ShadowView): Record<string, Detail> {
+  const { retrieval } = shadow;
+  let rag: Detail;
+  if (retrieval?.error) {
+    rag = { status: "failed", lines: ["retrieval failed", SHADOW_NOTE] };
+  } else if (retrieval?.enabled) {
+    rag = {
+      status: retrieval.chunks > 0 ? "complete" : "empty",
+      lines: [
+        `${retrieval.chunks} runbook chunks`,
+        `knowledge ${retrieval.knowledgeVersions.join(", ") || "unversioned"}`,
+        SHADOW_NOTE,
+      ],
+    };
+  } else {
+    rag = { status: "unavailable", lines: ["no runbook corpus was loaded", SHADOW_NOTE] };
+  }
+
+  const who = `${shadow.provider ?? "?"}:${shadow.model ?? "?"}`;
+  let llm: Detail;
+  if (shadow.decision === "abstain") {
+    llm = { status: "abstained", lines: ["abstained", who, SHADOW_NOTE] };
+  } else {
+    const score = shadow.confidence === null ? "" : ` (${shadow.confidence.toFixed(2)})`;
+    const grounding =
+      shadow.grounded === null
+        ? "grounding not reported"
+        : shadow.grounded
+          ? "citations grounded"
+          : "citations NOT grounded";
+    llm = {
+      status: "complete",
+      lines: [
+        `selected ${shadow.selectedHypothesis ? humanize(shadow.selectedHypothesis) : "-"}${score}`,
+        grounding,
+        who,
+        SHADOW_NOTE,
+      ],
+    };
+  }
+  return { rag: { ...rag, shadow: true }, llm_reasoning: { ...llm, shadow: true } };
+}
 
 /** A stage that actually ran and produced an outcome (a refusal, a rejection or a failure is an
  * outcome). Not pending, not empty, not unavailable. */
@@ -179,6 +233,19 @@ function telemetryNodes(source: GraphSource): Record<string, Detail> {
     },
   };
 }
+
+/**
+ * Did evidence flow along a wire? Only if its source produced something and its target ran. The
+ * one exception is a shadow stage: the model ran beside the pipeline, so nothing it produced went
+ * into a stage that is not itself shadow (it would show the LLM feeding the diagnosis).
+ */
+export const wireIsLive = (
+  from: Pick<GraphNode, "status" | "shadow">,
+  to: Pick<GraphNode, "status" | "shadow">,
+): boolean => {
+  if (from.shadow && !to.shadow) return false;
+  return REACHED.includes(from.status) && (REACHED.includes(to.status) || to.status === "empty");
+};
 
 /** Nodes and edges for one incident, each carrying its real state. */
 export function buildPipelineGraph(source: GraphSource): PipelineGraph {
@@ -256,8 +323,12 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
     };
   }
 
-  for (const [id, reason] of Object.entries(NOT_WIRED)) {
-    detail[id] = { status: "unavailable", lines: [reason] };
+  if (source.shadow) {
+    Object.assign(detail, shadowNodes(source.shadow));
+  } else {
+    for (const [id, reason] of Object.entries(NOT_WIRED)) {
+      detail[id] = { status: "unavailable", lines: [reason] };
+    }
   }
   for (const [id, key] of Object.entries(REMEDIATION)) {
     const stage = source.remediation?.[key];
@@ -272,8 +343,9 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
     current: false,
   }));
 
-  // The furthest stage that actually produced something.
-  const reached = [...nodes].reverse().find((n) => REACHED.includes(n.status));
+  // The furthest stage that actually produced something. A shadow stage never is: the model ran
+  // beside the pipeline, so it is not where the incident got to.
+  const reached = [...nodes].reverse().find((n) => REACHED.includes(n.status) && !n.shadow);
   (reached ?? nodes[0]!).current = true;
 
   return { nodes, edges: EDGES.map(([from, to]) => ({ from, to })) };
@@ -325,5 +397,6 @@ export function graphSourceOf(api: ApiIncidentDetail): GraphSource {
         }
       : null,
     remediation: api.remediation ?? null,
+    shadow: shadowViewOf(api.shadow, correlation?.top_category ?? null),
   };
 }

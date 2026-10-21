@@ -7,6 +7,7 @@ import {
   REACHED,
   buildPipelineGraph,
   graphSourceOf,
+  wireIsLive,
   type GraphSource,
   type RemediationStage,
 } from "./pipeline-graph";
@@ -357,6 +358,167 @@ describe("remediation as the backend reports it (read-only)", () => {
         ...detailJson,
         remediation: { ...untouched, plan: { status: "running", lines: [] } },
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
+  const run = {
+    mode: "shadow",
+    configuration: "full",
+    generated_at: "2026-10-21T21:00:00+00:00",
+    duration_seconds: 31.4,
+    provider: "ollama",
+    model: "qwen2.5:7b-instruct",
+    prompt_version: "1.0",
+    decision: "confirm_candidate",
+    selected_hypothesis: "memory_exhaustion",
+    alternative_hypothesis: "cpu_throttling",
+    reasoning_confidence: 0.85,
+    needs_more_data: false,
+    rationale: "Repeated OOM kills on the payment container.",
+    supporting_evidence: ["k8s_resource_event:2508"],
+    contradictory_evidence: [],
+    grounded: true,
+    grounding_problems: [],
+    evidence_calls: 1,
+    retrieval: {
+      enabled: true,
+      error: false,
+      categories: ["memory_exhaustion"],
+      chunk_ids: ["memory_exhaustion#0", "memory_exhaustion#1"],
+      knowledge_versions: ["1.0"],
+    },
+  };
+  const parsedWith = (change: Record<string, unknown> = {}) =>
+    incidentDetailSchema.parse({ ...detailJson, shadow: { ...run, ...change } });
+  const graphWith = (change: Record<string, unknown> = {}) =>
+    buildPipelineGraph(graphSourceOf(parsedWith(change)));
+  const NOTE = "shadow - not the diagnosis";
+
+  it("lights retrieval and the LLM from the run, and labels both shadow", () => {
+    const g = graphWith();
+    expect(node(g, "rag")).toMatchObject({
+      status: "complete",
+      shadow: true,
+      lines: ["2 runbook chunks", "knowledge 1.0", NOTE],
+    });
+    expect(node(g, "llm_reasoning")).toMatchObject({
+      status: "complete",
+      shadow: true,
+      lines: [
+        "selected Memory exhaustion (0.85)",
+        "citations grounded",
+        "ollama:qwen2.5:7b-instruct",
+        NOTE,
+      ],
+    });
+  });
+
+  it("leaves the diagnosis and every other stage exactly as they were", () => {
+    const g = graphWith({ selected_hypothesis: "cpu_throttling" });
+    for (const n of g.nodes) {
+      if (n.id === "rag" || n.id === "llm_reasoning") continue;
+      expect(n, n.id).toEqual(node(graph, n.id));
+    }
+    expect(node(g, "diagnosis").lines).toContain("rules only - no LLM involved");
+  });
+
+  it("never draws the wire out of a shadow stage into the diagnosis as live", () => {
+    const g = graphWith();
+    const live = (from: string, to: string) => wireIsLive(node(g, from), node(g, to));
+    expect(live("llm_reasoning", "diagnosis")).toBe(false);
+    // Inside the shadow branch evidence did flow.
+    expect(live("hypotheses", "rag")).toBe(true);
+    expect(live("hypotheses", "llm_reasoning")).toBe(true);
+    expect(live("rag", "llm_reasoning")).toBe(true);
+    // And the rules' own wires are unchanged.
+    expect(live("correlation", "hypotheses")).toBe(true);
+  });
+
+  it("never makes a shadow stage the current one", () => {
+    expect(
+      graphWith()
+        .nodes.filter((n) => n.current)
+        .map((n) => n.id),
+    ).toEqual(["diagnosis"]);
+    // Even if a run arrived for an incident that has no correlation, the incident did not get as
+    // far as the model.
+    const stray = buildPipelineGraph({
+      ...graphSourceOf(parsedWith()),
+      correlation: null,
+      featureCount: 0,
+    });
+    expect(node(stray, "llm_reasoning").status).toBe("complete");
+    expect(stray.nodes.filter((n) => n.current).map((n) => n.id)).toEqual(["incident_scope"]);
+  });
+
+  it("shows an abstention, an ungrounded answer and a missing check as what they are", () => {
+    expect(node(graphWith({ decision: "abstain" }), "llm_reasoning")).toMatchObject({
+      status: "abstained",
+      lines: ["abstained", "ollama:qwen2.5:7b-instruct", NOTE],
+    });
+    expect(node(graphWith({ grounded: false }), "llm_reasoning").lines).toContain(
+      "citations NOT grounded",
+    );
+    expect(node(graphWith({ grounded: null }), "llm_reasoning").lines).toContain(
+      "grounding not reported",
+    );
+  });
+
+  it("does not call retrieval complete when it failed, found nothing, or never ran", () => {
+    const failed = { ...run.retrieval, error: true, chunk_ids: [] };
+    const empty = { ...run.retrieval, chunk_ids: [], knowledge_versions: [] };
+    const off = { ...run.retrieval, enabled: false, chunk_ids: [] };
+    expect(node(graphWith({ retrieval: failed }), "rag").status).toBe("failed");
+    expect(node(graphWith({ retrieval: empty }), "rag").status).toBe("empty");
+    expect(node(graphWith({ retrieval: off }), "rag").status).toBe("unavailable");
+    expect(node(graphWith({ retrieval: null }), "rag").status).toBe("unavailable");
+  });
+
+  it("is not enabled when no run was recorded, whether null or absent", () => {
+    for (const shadow of [undefined, null]) {
+      const g = withSource({ shadow });
+      for (const id of ["rag", "llm_reasoning"]) {
+        expect(node(g, id).status, id).toBe("unavailable");
+        expect(node(g, id).shadow, id).toBeUndefined();
+      }
+    }
+  });
+
+  it("carries the run on the incident view, next to what the rules concluded", () => {
+    const view = toIncidentDetail(parsedWith(), events);
+    expect(view.shadow).toMatchObject({
+      provider: "ollama",
+      model: "qwen2.5:7b-instruct",
+      selectedHypothesis: "memory_exhaustion",
+      rulesCategory: "memory_exhaustion",
+      agreesWithRules: true,
+      grounded: true,
+      retrieval: { chunks: 2, knowledgeVersions: ["1.0"] },
+    });
+    // It is not the diagnosis.
+    expect(view.aiExplanation).toBeNull();
+    expect(toIncidentDetail(detail, events).shadow).toBeNull();
+  });
+
+  it("says whether the LLM agreed with the rules, and says nothing when one side named no cause", () => {
+    const agrees = (change: Record<string, unknown>) =>
+      toIncidentDetail(parsedWith(change), events).shadow?.agreesWithRules;
+    expect(agrees({ selected_hypothesis: "cpu_throttling" })).toBe(false);
+    expect(agrees({ decision: "abstain", selected_hypothesis: null })).toBeNull();
+    expect(agrees({ selected_hypothesis: null })).toBeNull();
+  });
+
+  it("reads a run from the API and rejects one that is not a shadow run", () => {
+    expect(incidentDetailSchema.safeParse({ ...detailJson, shadow: run }).success).toBe(true);
+    expect(incidentDetailSchema.safeParse({ ...detailJson, shadow: null }).success).toBe(true);
+    expect(
+      incidentDetailSchema.safeParse({ ...detailJson, shadow: { ...run, mode: "live" } }).success,
+    ).toBe(false);
+    expect(
+      incidentDetailSchema.safeParse({ ...detailJson, shadow: { ...run, grounded: "yes" } })
+        .success,
     ).toBe(false);
   });
 });

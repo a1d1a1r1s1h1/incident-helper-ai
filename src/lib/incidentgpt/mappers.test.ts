@@ -305,6 +305,69 @@ describe("the timeline", () => {
     });
     expect(toTimeline(unknown)[0]).toMatchObject({ title: "Something new happened", kind: "note" });
   });
+
+  const recorded = (event_type: string, payload: unknown) =>
+    incidentEventListSchema.parse({
+      incident_id: events.incident_id,
+      next_after: 1,
+      items: [
+        {
+          event_id: 1,
+          event_type,
+          occurred_at: "2026-10-21T21:00:00Z",
+          actor_type: "system",
+          actor_id: "reasoning-shadow",
+          payload,
+        },
+      ],
+    });
+
+  it("labels an LLM shadow result as shadow, so it is not read as the diagnosis", () => {
+    const entry = toTimeline(
+      recorded("reasoning_shadow", {
+        mode: "shadow",
+        result: { decision: "confirm_candidate", selected_hypothesis: "memory_exhaustion" },
+      }),
+    )[0];
+    expect(entry).toMatchObject({
+      kind: "note",
+      title: "LLM shadow result",
+      detail: "Memory exhaustion · not the diagnosis",
+    });
+    const abstained = toTimeline(
+      recorded("reasoning_shadow", { result: { decision: "abstain", selected_hypothesis: null } }),
+    )[0];
+    expect(abstained!.detail).toBe("abstained · not the diagnosis");
+  });
+
+  it("reads a shadow result with nothing in it without throwing", () => {
+    for (const payload of [null, {}, { result: "text" }, "text"]) {
+      expect(toTimeline(recorded("reasoning_shadow", payload))[0]).toMatchObject({
+        title: "LLM shadow result",
+        detail: "no cause named · not the diagnosis",
+      });
+    }
+  });
+
+  it("shows a failed shadow run with its error, shortened", () => {
+    const long = "ConnectError: " + "x".repeat(400);
+    const entry = toTimeline(recorded("reasoning_shadow_failed", { error: long }))[0]!;
+    expect(entry.title).toBe("LLM shadow run failed");
+    expect(entry.detail).toHaveLength(160);
+    expect(toTimeline(recorded("reasoning_shadow_failed", {}))[0]!.detail).toBeUndefined();
+  });
+
+  it("puts shadow runs in the activity feed under the same labels", () => {
+    const feed = toActivity(
+      "inc-1",
+      recorded("reasoning_shadow", { result: { selected_hypothesis: "cpu_throttling" } }),
+    );
+    expect(feed[0]).toMatchObject({
+      type: "reasoning_shadow",
+      label: "LLM shadow result",
+      detail: "Cpu throttling · not the diagnosis",
+    });
+  });
 });
 
 describe("the activity feed", () => {

@@ -47,6 +47,7 @@ jobs:
           src/styles.test.ts
           src/components/monitoring/pipeline-graph.tsx
           src/components/monitoring/remediation-state.tsx
+          src/components/monitoring/shadow-reasoning.tsx
           src/routes/_authenticated/dashboard.tsx
           src/routes/_authenticated/infrastructure.tsx
           src/routes/_authenticated/incidents.index.tsx

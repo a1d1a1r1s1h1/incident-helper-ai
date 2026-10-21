@@ -106,6 +106,37 @@ export const remediationSchema = z.object({
   verification: remediationStageSchema,
 });
 
+// What an LLM said when it was run beside the pipeline. Not the diagnosis (`diagnosis` stays null).
+export const shadowRetrievalSchema = z.object({
+  enabled: z.boolean(),
+  error: z.boolean(),
+  categories: z.array(z.string()),
+  chunk_ids: z.array(z.string()),
+  knowledge_versions: z.array(z.string()),
+});
+
+export const shadowSchema = z.object({
+  mode: z.literal("shadow"),
+  configuration: z.string().nullable(),
+  generated_at: z.string().nullable(),
+  duration_seconds: z.number().nullable(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  prompt_version: z.string().nullable(),
+  decision: z.string().nullable(),
+  selected_hypothesis: z.string().nullable(),
+  alternative_hypothesis: z.string().nullable(),
+  reasoning_confidence: z.number().nullable(),
+  needs_more_data: z.boolean().nullable(),
+  rationale: z.string().nullable(),
+  supporting_evidence: z.array(z.string()),
+  contradictory_evidence: z.array(z.string()),
+  grounded: z.boolean().nullable(),
+  grounding_problems: z.array(z.string()),
+  evidence_calls: z.number().nullable(),
+  retrieval: shadowRetrievalSchema.nullable(),
+});
+
 export const incidentDetailSchema = z.object({
   summary: incidentSummarySchema,
   scope: scopeSchema.nullable(),
@@ -118,6 +149,9 @@ export const incidentDetailSchema = z.object({
   // Absent from a backend older than the remediation-state endpoint: the graph then shows
   // those five stages as unavailable instead of guessing.
   remediation: remediationSchema.nullish(),
+  // Absent from a backend older than shadow reasoning, null when none was recorded: the graph then
+  // shows retrieval and the LLM as not enabled.
+  shadow: shadowSchema.nullish(),
   snapshot: z
     .object({ evidence_snapshot_id: z.string(), snapshot_hash: z.string().nullable() })
     .nullable(),

@@ -125,6 +125,8 @@ const detail: IncidentDetail = {
   // The demo's proposals above are Lovable's illustration; the backend's own stage report is not
   // invented for it.
   remediationState: null,
+  // No LLM was run beside the demo incident; the demo does not invent one.
+  shadow: null,
 };
 
 /** The demo incident's recorded events, as the dashboard's activity feed shows them. */
