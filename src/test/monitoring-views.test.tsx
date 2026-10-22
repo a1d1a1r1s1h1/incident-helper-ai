@@ -526,7 +526,7 @@ describe("one incident, with real backend data", () => {
       expect(panel.textContent).toMatch(
         /Not grounded: cited evidence reference ids that do not exist/,
       );
-      expect(within(at("llm_reasoning")).getByText("citations NOT grounded")).toBeTruthy();
+      expect(within(at("llm_reasoning")).getByText("grounding check failed")).toBeTruthy();
     });
 
     it("shows an abstaining LLM as abstained, with no comparison", async () => {
