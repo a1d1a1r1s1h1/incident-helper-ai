@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import detailJson from "./fixtures/incident-detail.json";
+import shadowDetailJson from "./fixtures/incident-detail-shadow.json";
 import eventsJson from "./fixtures/incident-events.json";
 import type { GraphNode, PipelineGraph } from "./contracts";
 import { toIncidentDetail } from "./mappers";
@@ -459,7 +460,7 @@ describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
       lines: ["abstained", "ollama:qwen2.5:7b-instruct", NOTE],
     });
     expect(node(graphWith({ grounded: false }), "llm_reasoning").lines).toContain(
-      "citations NOT grounded",
+      "grounding check failed",
     );
     expect(node(graphWith({ grounded: null }), "llm_reasoning").lines).toContain(
       "grounding not reported",
@@ -520,6 +521,45 @@ describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
       incidentDetailSchema.safeParse({ ...detailJson, shadow: { ...run, grounded: "yes" } })
         .success,
     ).toBe(false);
+  });
+});
+
+// Recorded from the deployed backend on 2026-10-22: the TRIAL-0105 rehearsal incident, reasoned
+// about by qwen2.5:7b-instruct through the shadow worker. A real model answer, not a hand-built one.
+describe("a real shadow run, recorded from the deployed backend", () => {
+  const real = incidentDetailSchema.parse(shadowDetailJson);
+  const g = buildPipelineGraph(graphSourceOf(real));
+
+  it("is accepted by the response schema, with the diagnosis still null", () => {
+    expect(real.shadow?.mode).toBe("shadow");
+    expect(real.diagnosis).toBeNull();
+    expect(real.correlation?.top_category).toBe("memory_exhaustion");
+  });
+
+  it("lights retrieval and the LLM from what the model really recorded", () => {
+    expect(node(g, "rag")).toMatchObject({ status: "complete", shadow: true });
+    expect(node(g, "rag").lines.slice(0, 2)).toEqual(["6 runbook chunks", "knowledge 2026.09.1"]);
+    expect(node(g, "llm_reasoning")).toMatchObject({ status: "complete", shadow: true });
+    expect(node(g, "llm_reasoning").lines).toEqual([
+      "selected Memory exhaustion (0.80)",
+      "grounding check failed",
+      "ollama:qwen2.5:7b-instruct",
+      "shadow - not the diagnosis",
+    ]);
+  });
+
+  it("explains the failed check by what the model left out, not by its citations", () => {
+    expect(real.shadow?.grounding_problems).toEqual([
+      "omitted required field(s): alternative_hypothesis, needs_more_data",
+    ]);
+    const known = real.evidence.flatMap((e) => e.evidence_refs);
+    for (const ref of real.shadow?.supporting_evidence ?? []) expect(known).toContain(ref);
+  });
+
+  it("agrees with the rules on the cause and leaves the rules' diagnosis alone", () => {
+    expect(toIncidentDetail(real, events).shadow?.agreesWithRules).toBe(true);
+    expect(node(g, "diagnosis").lines).toContain("rules only - no LLM involved");
+    expect(g.nodes.filter((n) => n.current).map((n) => n.id)).not.toContain("llm_reasoning");
   });
 });
 

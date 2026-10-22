@@ -172,7 +172,7 @@ function shadowNodes(shadow: ShadowView): Record<string, Detail> {
         ? "grounding not reported"
         : shadow.grounded
           ? "citations grounded"
-          : "citations NOT grounded";
+          : "grounding check failed";
     llm = {
       status: "complete",
       lines: [
