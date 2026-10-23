@@ -16,6 +16,7 @@ import { Route as AuthenticatedClustersRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedInfrastructureRouteImport } from './routes/_authenticated/infrastructure'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiReasonRouteImport } from './routes/api/reason'
 import { Route as AuthenticatedChatIndexRouteImport } from './routes/_authenticated/chat.index'
 import { Route as AuthenticatedChatThreadIdRouteImport } from './routes/_authenticated/chat.$threadId'
 import { Route as AuthenticatedIncidentsIndexRouteImport } from './routes/_authenticated/incidents.index'
@@ -57,6 +58,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiReasonRoute = ApiReasonRouteImport.update({
+  id: '/api/reason',
+  path: '/api/reason',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedChatIndexRoute = AuthenticatedChatIndexRouteImport.update({
   id: '/chat/',
   path: '/chat/',
@@ -93,6 +99,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/infrastructure': typeof AuthenticatedInfrastructureRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/reason': typeof ApiReasonRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/incidents/$id': typeof AuthenticatedIncidentsIdRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -106,6 +113,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/infrastructure': typeof AuthenticatedInfrastructureRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/reason': typeof ApiReasonRoute
   '/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/incidents/$id': typeof AuthenticatedIncidentsIdRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -121,6 +129,7 @@ export interface FileRoutesById {
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/infrastructure': typeof AuthenticatedInfrastructureRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/reason': typeof ApiReasonRoute
   '/_authenticated/chat/$threadId': typeof AuthenticatedChatThreadIdRoute
   '/_authenticated/incidents/$id': typeof AuthenticatedIncidentsIdRoute
   '/api/public/ingest': typeof ApiPublicIngestRoute
@@ -136,6 +145,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/infrastructure'
     | '/api/chat'
+    | '/api/reason'
     | '/chat/$threadId'
     | '/incidents/$id'
     | '/api/public/ingest'
@@ -149,6 +159,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/infrastructure'
     | '/api/chat'
+    | '/api/reason'
     | '/chat/$threadId'
     | '/incidents/$id'
     | '/api/public/ingest'
@@ -163,6 +174,7 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard'
     | '/_authenticated/infrastructure'
     | '/api/chat'
+    | '/api/reason'
     | '/_authenticated/chat/$threadId'
     | '/_authenticated/incidents/$id'
     | '/api/public/ingest'
@@ -175,6 +187,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AuthRoute: typeof AuthRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiReasonRoute: typeof ApiReasonRoute
   ApiPublicIngestRoute: typeof ApiPublicIngestRoute
 }
 
@@ -227,6 +240,13 @@ declare module '@tanstack/react-router' {
       path: '/api/chat'
       fullPath: '/api/chat'
       preLoaderRoute: typeof ApiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/reason': {
+      id: '/api/reason'
+      path: '/api/reason'
+      fullPath: '/api/reason'
+      preLoaderRoute: typeof ApiReasonRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/chat/': {
@@ -296,6 +316,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AuthRoute: AuthRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiReasonRoute: ApiReasonRoute,
   ApiPublicIngestRoute: ApiPublicIngestRoute,
 }
 export const routeTree = rootRouteImport
