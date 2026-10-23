@@ -141,12 +141,27 @@ The hosted Lovable app cannot reach `localhost`. Two ways to run it:
   (`wireIsLive`), and a shadow stage is never the "current" one. Text a model wrote is rendered as text only.
   The mapping from the API is `lib/incidentgpt/shadow.ts`.
 
+### Reasoning proxy (`/api/reason`, maintained by Claude Code)
+
+The backend's shadow worker and replay harness run on a laptop, and this project's Lovable AI gateway key can
+only be held by server code here. `POST /api/reason` (`src/lib/server/reason-proxy.ts`; backend repo ADR-009)
+lets them use Gemini Flash anyway: it forwards a chat-completions request to the gateway with that key.
+
+- It is authenticated by a shared token in the server secret `INCIDENTGPT_REASONING_PROXY_TOKEN`, checked first
+  and in constant time. Unset means 503, never open. The gateway key is `LOVABLE_API_KEY`, as for `/api/chat`.
+- Models are limited to Gemini Flash (`google/gemini-*flash*`, default `google/gemini-3.8-flash`). Only
+  `messages`, `tools`, `tool_choice`, `max_tokens` and `temperature` are forwarded; `stream` is forced off.
+- Request bodies are incident evidence: they are never logged or echoed, nor are the token or the key.
+- `GET /api/reason` with the token reports the pinned model and which Gemini models the gateway lists.
+- Lovable: leave it alone, and do not widen the model list or add a way around the token.
+
 ### Who owns what (so the two tools never overwrite each other)
 
 | Area | Owner | Rule |
 |---|---|---|
 | `src/lib/incidentgpt/**` (contracts, schemas, mappers, `data-mode`, `source`, server functions, client, operator gate), `scripts/`, tests, the integration section of this file | Claude Code | Lovable does not edit these. |
 | `src/components/dashboard/**`, `src/components/monitoring/**`, `src/components/ui/**`, `src/styles.css`, page layout and styling in `src/routes/_authenticated/*.tsx` | Lovable | Presentation only: components, styling, responsiveness, animation, charts. Props and view models come from `contracts.ts`; do not add data fetching, fixture switches, duplicate data sources or incident logic. |
+| `src/lib/server/reason-proxy.ts` (+ its test), `src/routes/api/reason.ts` | Claude Code | The reasoning proxy above. Lovable does not edit these. |
 | `src/routeTree.gen.ts` | the build | Regenerate with `bun run build`; never hand-edit. |
 | `src/integrations/**`, `vite.config.ts`, `.lovable/`, `supabase/config.toml`, `drizzle/**` | Lovable-managed | Leave alone for this feature. |
 
