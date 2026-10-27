@@ -125,21 +125,42 @@ The hosted Lovable app cannot reach `localhost`. Two ways to run it:
 - **Investigation graph.** The incident page opens with the console's investigation workspace:
   `components/monitoring/pipeline-graph.tsx` draws every pipeline stage as a node joined by wires, built by
   `lib/incidentgpt/pipeline-graph.ts` from the incident's own data. A node says only what a real field says.
-  Retrieval and the LLM are "unavailable" (not "pending"): they are built in the backend but not wired into
-  the live pipeline. The five remediation stages (plan, policy check, approval, execution, verification) show
+  Retrieval and the LLM are "unavailable" (not "pending") when the backend recorded no run of them (see
+  below). The five remediation stages (plan, policy check, approval, execution, verification) show
   what the backend console computed and recorded, read-only, from the incident detail's `remediation`
   section; they stay "pending" until a person and the cluster actually acted, and show "unavailable" only for
   a backend that does not report them. The same stages are listed in the page's Remediation panel
   (`components/monitoring/remediation-state.tsx`). Nothing here can approve or run anything. A wire animates
   only where both ends really ran; a policy denial, a rejection and a failed execution count as stages that ran.
-- **Shadow LLM.** The backend can run retrieval and an LLM *beside* its pipeline (ADR-007 in the backend
-  repo): an optional worker, off by default, that records what the model said and changes nothing the
-  pipeline decided. The incident detail's `shadow` section (null when none) lights the Retrieval and LLM nodes
-  (dashed, labelled "shadow - not the diagnosis") and fills the page's "AI explanation" panel
-  (`components/monitoring/shadow-reasoning.tsx`) next to what the rules concluded. It is NEVER the diagnosis:
-  `diagnosis` and `aiExplanation` stay null, the wire from the LLM into the diagnosis never animates
-  (`wireIsLive`), and a shadow stage is never the "current" one. Text a model wrote is rendered as text only.
-  The mapping from the API is `lib/incidentgpt/shadow.ts`.
+- **The AI's run: shadow, or the diagnosis.** The backend can run retrieval and an LLM and record what the
+  model said (an optional worker, off by default). In its default `rules` mode that run is *beside* the
+  pipeline (ADR-007 in the backend repo) and changes nothing: the incident detail's `shadow` section (null
+  when none) lights the Retrieval and LLM nodes (dashed, labelled "shadow - not the diagnosis"), fills the
+  page's "AI explanation" panel (`components/monitoring/shadow-reasoning.tsx`) next to what the rules
+  concluded, and the wire from the LLM into the diagnosis never animates (`wireIsLive`). The mapping from the
+  API is `lib/incidentgpt/shadow.ts`.
+  In `ai` mode (ADR-010) the AI's answer IS the diagnosis, and the backend says so in `effective_diagnosis`:
+  state, source, label, category, the AI's rationale, model, confidence, grounding and the fallback reason.
+  That is the only thing the UI reads to know who diagnosed an incident (`lib/incidentgpt/diagnosis.ts`); the
+  raw `diagnosis` record is not display text, and the UI never works out the source for itself. When the
+  source is `ai` the two cards drop the shadow label and say "feeds the diagnosis", the wire lights, the
+  Diagnosis card follows the backend's own lines (`pipeline-graph.ts`, pinned against the backend's
+  `pipeline._diagnosis_node`, with categories humanized) and `aiExplanation` is the AI's rationale. A fallback
+  to the rules ("rules (AI unavailable)", "rules (AI answer ungrounded)", "rules (AI did not run)") and an AI
+  that is still reasoning keep the cards shadow. An AI abstention is shown as an abstention, never as the
+  rules' category; a proposed cause outside the remediation catalog is shown and never planned from. A shadow
+  stage is never the "current" one. Text a model wrote is rendered as text only. Every new field is
+  `.nullish()` in `schemas.ts`, so an older backend still parses and reads exactly as it always did.
+- **Seen before (ADR-011).** The incident detail's `seen_before` is what the backend's incident memory
+  recalls: how often an incident like this was seen, what was tried and how it turned out. The panel
+  (`components/monitoring/diagnosis.tsx`) words one line only from those fields ("7 times - last fix
+  restart_pod - worked 7 of 7 - about 3 min"), says "No similar past incident" for an empty history, and says
+  the past could not be read when the backend could not read it, never an empty history. It is a record, not
+  proof that this incident is the same, and a verified fix is never called a confirmed diagnosis. There is no
+  switch for it.
+- **Fixtures for the AI.** `fixtures/incident-detail-ai.json` and `incident-detail-fallback.json` are NOT
+  recordings: the backend's own response builder run over an AI-diagnosed and a fallback incident (see
+  `fixtures/README.md`). Replace them with real recordings after the first AI-mode run.
 
 ### Reasoning proxy (`/api/reason`, maintained by Claude Code)
 

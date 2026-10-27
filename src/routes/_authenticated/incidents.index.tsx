@@ -11,6 +11,7 @@ import {
   StatusBadge,
   relTime,
 } from "@/components/monitoring/primitives";
+import { CauseCell } from "@/components/monitoring/diagnosis";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
 import { Input } from "@/components/ui/input";
 import type { IncidentState, IncidentSummary, Severity } from "@/lib/incidentgpt/contracts";
@@ -146,7 +147,7 @@ function IncidentTable({ rows }: { rows: IncidentSummary[] }) {
                 {hasSeverity && <th className="px-4 py-2.5 font-normal">Sev</th>}
                 <th className={cn("font-normal", !hasSeverity && "px-4 py-2.5")}>Incident</th>
                 <th className="font-normal">Status</th>
-                <th className="font-normal">Diagnosis (top hypothesis)</th>
+                <th className="font-normal">Diagnosis</th>
                 <th className="px-4 text-right font-normal">Started</th>
               </tr>
             </thead>
@@ -178,16 +179,8 @@ function IncidentTable({ rows }: { rows: IncidentSummary[] }) {
                       {r.stage}
                     </div>
                   </td>
-                  <td className="max-w-xs text-xs text-muted-foreground">
-                    {r.abstained ? "No diagnosis (abstained)" : (r.rootCauseSummary ?? "—")}
-                    {r.topScore != null && (
-                      <span
-                        className="ml-1 font-mono text-foreground"
-                        title="Weighted-sum score (0-1), not a probability"
-                      >
-                        score {r.topScore.toFixed(2)}
-                      </span>
-                    )}
+                  <td className="max-w-xs text-xs text-muted-foreground" data-diagnosis>
+                    <CauseCell row={r} />
                   </td>
                   <td className="px-4 text-right font-mono text-xs text-muted-foreground">
                     {relTime(r.startedAt)}

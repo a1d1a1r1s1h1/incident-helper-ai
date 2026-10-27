@@ -1,7 +1,8 @@
 /**
- * The shadow LLM result as the UI shows it. Shadow means the model was run BESIDE the backend's
- * pipeline (ADR-007 in the backend repo): it never fed the diagnosis, so it is carried as its own
- * labelled thing and never as `diagnosis` or `aiExplanation`.
+ * The LLM result as the UI shows it beside the pipeline. Shadow means the model was run BESIDE the
+ * backend's pipeline (ADR-007 in the backend repo): it did not feed the diagnosis, so it is carried as
+ * its own labelled thing. When the AI made the diagnosis (ADR-010) the backend says so in
+ * `effective_diagnosis` (see diagnosis.ts); this file never decides that.
  *
  * Pure and browser-safe: no I/O, no secrets.
  */

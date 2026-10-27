@@ -11,6 +11,7 @@ import type {
   TelemetrySnapshot,
 } from "@/lib/incidentgpt/contracts";
 import { SeverityBadge, StatusBadge } from "@/components/monitoring/primitives";
+import { diagnosisText } from "@/lib/incidentgpt/diagnosis";
 
 /* ---------- primitives ---------- */
 
@@ -175,7 +176,7 @@ export function IncidentsPanel({ items }: { items: IncidentSummary[] }) {
                 <span>cl:{i.cluster ?? "—"}</span>
                 <span>stage:{i.stage}</span>
                 <span className={i.rootCauseSummary ? "text-foreground" : undefined}>
-                  cause:{i.rootCauseSummary ?? (i.abstained ? "abstained" : "pending")}
+                  cause:{diagnosisText(i, "dashboard")}
                 </span>
               </div>
             </div>

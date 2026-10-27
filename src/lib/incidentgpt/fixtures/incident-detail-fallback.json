@@ -1,0 +1,235 @@
+{
+  "summary": {
+    "incident_id": "0f6b1c3e-5a52-4d0e-9a55-2f6f1d2b7a10",
+    "status": "open",
+    "state": "past",
+    "aged_out": true,
+    "detected_at": "2026-09-10T22:45:00Z",
+    "first_seen": "2026-09-10T22:45:00Z",
+    "signal_count": 1,
+    "fingerprint": "demo:payment:memory_exhaustion:29818005",
+    "failure_family": "memory_exhaustion",
+    "workload": "payment",
+    "decision": "candidate",
+    "top_category": "memory_exhaustion",
+    "top_score": 0.76,
+    "abstained": false,
+    "pipeline_version": "1.2",
+    "pipeline_stage": "DIAGNOSING",
+    "enrichment_ticks": 4,
+    "diagnosis_state": "diagnosed",
+    "diagnosis_category": "memory_exhaustion",
+    "diagnosis_source": "rules",
+    "diagnosis_label": "rules (AI unavailable)"
+  },
+  "scope": {
+    "pod": "payment-abc",
+    "node": "worker",
+    "namespace": "demo",
+    "deployment": "payment",
+    "replicaset": null,
+    "services": [
+      "payment"
+    ],
+    "upstream_services": [
+      "checkout"
+    ],
+    "downstream_services": []
+  },
+  "correlation": {
+    "decision": "candidate",
+    "top_category": "memory_exhaustion",
+    "top_score": 0.76,
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2",
+    "hypotheses": [
+      {
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.76,
+        "signals": [
+          {
+            "name": "oom_killed",
+            "activation": 1.0,
+            "contribution": 0.45
+          }
+        ],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.1,
+        "signals": [],
+        "supporting_evidence_refs": []
+      }
+    ]
+  },
+  "evidence": [
+    {
+      "feature": "memory_peak_ratio",
+      "value": 0.98,
+      "detail": null,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    {
+      "feature": "oom_killed_count",
+      "value": 5,
+      "detail": null,
+      "evidence_refs": [
+        "k8s_resource_event:1"
+      ]
+    }
+  ],
+  "evidence_pointers": {
+    "trace_ids": [
+      "t1",
+      "t2",
+      "t3"
+    ],
+    "k8s_event_ids": [
+      1,
+      2
+    ],
+    "pods": [
+      "payment-abc"
+    ],
+    "loki_query": "{namespace=\"demo\"}",
+    "prometheus_queries": {
+      "memory_ratio": "...",
+      "cpu_usage_ratio": "..."
+    },
+    "window": {
+      "start": "2026-09-10T22:35:00+00:00",
+      "end": "2026-09-10T22:47:00+00:00"
+    }
+  },
+  "narrative": {
+    "headline": "payment was killed 5 times for using too much memory",
+    "findings": [
+      "The container was killed 5 times for exceeding its memory limit.",
+      "Memory use reached 98% of the limit the container is allowed."
+    ],
+    "verdict": {
+      "decided": true,
+      "category": "memory_exhaustion",
+      "score": 0.76,
+      "summary": "Most likely the service is using more memory than it is allowed. The evidence scored 0.76, against a 0.35 bar for naming a cause at all.",
+      "next_step": "Raise the container's memory limit, or find what is holding memory it should have released."
+    },
+    "contradictions": []
+  },
+  "diagnosis": {
+    "schema": 1,
+    "status": "fallback",
+    "category": "memory_exhaustion",
+    "proposed_cause": null,
+    "decision": "select_alternate",
+    "rationale": "Throttling is at 90 percent.",
+    "confidence": 0.85,
+    "grounded": false,
+    "supporting_evidence": [
+      "prometheus:cpu"
+    ],
+    "contradictory_evidence": [],
+    "provider": "lovable-gateway",
+    "model": "google/gemini-3.8-flash",
+    "prompt_version": "1.0",
+    "generated_at": "2026-10-26T20:00:00+00:00",
+    "duration_seconds": 4.2,
+    "fallback_reason": "timeout",
+    "similar_cases": [],
+    "cases_unavailable": null
+  },
+  "effective_diagnosis": {
+    "state": "diagnosed",
+    "source": "rules",
+    "label": "rules (AI unavailable)",
+    "category": "memory_exhaustion",
+    "proposed_cause": null,
+    "explanation": null,
+    "confidence": null,
+    "model": null,
+    "grounded": null,
+    "fallback_reason": "timeout",
+    "similar_cases": [],
+    "cases_unavailable": null,
+    "generated_at": null
+  },
+  "remediation": {
+    "plan": {
+      "status": "complete",
+      "lines": [
+        "restart_pod -> payment",
+        "risk LOW"
+      ]
+    },
+    "policy": {
+      "status": "complete",
+      "lines": [
+        "allowed - awaiting human approval",
+        "risk LOW"
+      ]
+    },
+    "approval": {
+      "status": "pending",
+      "lines": [
+        "awaiting a human decision"
+      ]
+    },
+    "execution": {
+      "status": "pending",
+      "lines": [
+        "nothing approved yet"
+      ]
+    },
+    "verification": {
+      "status": "pending",
+      "lines": [
+        "nothing executed yet"
+      ]
+    }
+  },
+  "shadow": {
+    "mode": "shadow",
+    "configuration": null,
+    "generated_at": null,
+    "duration_seconds": null,
+    "provider": "lovable-gateway",
+    "model": "google/gemini-3.8-flash",
+    "prompt_version": null,
+    "decision": "confirm_candidate",
+    "selected_hypothesis": "memory_exhaustion",
+    "alternative_hypothesis": null,
+    "reasoning_confidence": 0.85,
+    "needs_more_data": null,
+    "rationale": null,
+    "supporting_evidence": [],
+    "contradictory_evidence": [],
+    "grounded": true,
+    "grounding_problems": [],
+    "evidence_calls": null,
+    "retrieval": {
+      "enabled": true,
+      "error": false,
+      "categories": [],
+      "chunk_ids": [
+        "memory_exhaustion#0",
+        "memory_exhaustion#1"
+      ],
+      "knowledge_versions": [
+        "1.0"
+      ]
+    }
+  },
+  "snapshot": null,
+  "seen_before": {
+    "occurrences": 0,
+    "attempts": 0,
+    "last_seen": null,
+    "actions": [],
+    "average_seconds_to_resolve": null,
+    "recent_cases": [],
+    "unavailable": null
+  }
+}

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import detailJson from "./fixtures/incident-detail.json";
+import aiDetailJson from "./fixtures/incident-detail-ai.json";
+import fallbackDetailJson from "./fixtures/incident-detail-fallback.json";
 import eventsJson from "./fixtures/incident-events.json";
 import infrastructureJson from "./fixtures/infrastructure.json";
 import listJson from "./fixtures/incidents.json";
@@ -23,6 +25,7 @@ import {
   infrastructureSchema,
   resourceMetricsSchema,
   serviceStatusSchema,
+  type IncidentSummary as ApiIncidentSummary,
 } from "./schemas";
 
 // The recorded fixtures are REAL backend responses, parsed through the authoritative
@@ -83,6 +86,51 @@ describe("an incident summary", () => {
     expect(toIncidentSummary(abstained).abstained).toBe(true);
     const named = list.items.find((item) => item.top_category)!;
     expect(toIncidentSummary(named).rootCauseSummary).toBe(humanize(named.top_category!));
+  });
+
+  it("derives the diagnosis from the rules' own fields for a backend that predates ADR-010", () => {
+    const named = toIncidentSummary(list.items.find((item) => item.top_category)!);
+    expect(named).toMatchObject({
+      diagnosisState: "diagnosed",
+      diagnosisSource: "rules",
+      diagnosisLabel: "rules",
+    });
+    const abstained = toIncidentSummary(list.items.find((item) => item.abstained)!);
+    expect(abstained).toMatchObject({ diagnosisState: "abstained", diagnosisSource: "rules" });
+  });
+
+  it("takes the diagnosis category, not the rules' top category, when the backend names one", () => {
+    const item: ApiIncidentSummary = {
+      ...activeItem,
+      top_category: "cpu_throttling",
+      diagnosis_state: "diagnosed",
+      diagnosis_category: "memory_exhaustion",
+      diagnosis_source: "ai",
+      diagnosis_label: "AI diagnosis",
+    };
+    expect(toIncidentSummary(item)).toMatchObject({
+      rootCauseSummary: "Memory exhaustion",
+      diagnosisSource: "ai",
+      diagnosisLabel: "AI diagnosis",
+    });
+  });
+
+  it("shows AI abstained as abstained and not as the rules category", () => {
+    const item: ApiIncidentSummary = {
+      ...activeItem,
+      top_category: "memory_exhaustion",
+      abstained: false,
+      diagnosis_state: "abstained",
+      diagnosis_category: null,
+      diagnosis_source: "ai",
+      diagnosis_label: "AI abstained",
+    };
+    // The rules ranked a cause; the diagnosis (the AI's) did not name one, and that is what shows.
+    expect(toIncidentSummary(item)).toMatchObject({
+      rootCauseSummary: null,
+      diagnosisState: "abstained",
+      diagnosisLabel: "AI abstained",
+    });
   });
 
   it("keeps active and past apart and never calls anything resolved", () => {
@@ -252,14 +300,62 @@ describe("an incident in full", () => {
     expect(reported.remediations).toBeNull();
   });
 
-  it("says so, rather than staying silent, if an AI diagnosis arrives that it cannot display", () => {
-    const withDiagnosis = incidentDetailSchema.parse({ ...detailJson, diagnosis: { model: "x" } });
-    expect(toIncidentDetail(withDiagnosis, events).aiExplanation).toMatch(/cannot display/);
-    const withText = incidentDetailSchema.parse({
-      ...detailJson,
-      diagnosis: { explanation: "OOM." },
+  it("treats the raw stored diagnosis as a record, not as text, and says nothing for an older backend", () => {
+    // `diagnosis` is the stored AI record; what it means is `effective_diagnosis`. A backend that
+    // sends only the raw record has said nothing the UI may display as the AI's explanation.
+    const raw = incidentDetailSchema.parse({ ...detailJson, diagnosis: { explanation: "OOM." } });
+    const older = toIncidentDetail(raw, events);
+    expect(older.aiExplanation).toBeNull();
+    expect(older.diagnosis).toBeNull();
+    expect(older.seenBefore).toBeNull();
+  });
+
+  it("maps an AI diagnosis with its model and rationale", () => {
+    const ai = toIncidentDetail(incidentDetailSchema.parse(aiDetailJson), events);
+    expect(ai.diagnosis).toMatchObject({
+      state: "diagnosed",
+      source: "ai",
+      label: "AI diagnosis",
+      category: "memory_exhaustion",
+      model: "lovable-gateway:google/gemini-3.8-flash",
+      confidence: 0.85,
+      grounded: true,
+      fallbackReason: null,
     });
-    expect(toIncidentDetail(withText, events).aiExplanation).toBe("OOM.");
+    expect(ai.aiExplanation).toMatch(/^Five OOM kills/);
+    expect(ai).toMatchObject({
+      diagnosisState: "diagnosed",
+      diagnosisSource: "ai",
+      diagnosisLabel: "AI diagnosis",
+      rootCauseSummary: "Memory exhaustion",
+    });
+  });
+
+  it("maps a rules fallback with its label, and gives the AI no explanation to show", () => {
+    const fallback = toIncidentDetail(incidentDetailSchema.parse(fallbackDetailJson), events);
+    expect(fallback.diagnosis).toMatchObject({
+      source: "rules",
+      label: "rules (AI unavailable)",
+      fallbackReason: "timeout",
+      explanation: null,
+    });
+    expect(fallback.aiExplanation).toBeNull();
+    expect(fallback).toMatchObject({
+      diagnosisSource: "rules",
+      diagnosisLabel: "rules (AI unavailable)",
+      rootCauseSummary: "Memory exhaustion",
+    });
+  });
+
+  it("carries what the incident memory recalls, worded from its own fields only", () => {
+    const ai = toIncidentDetail(incidentDetailSchema.parse(aiDetailJson), events);
+    expect(ai.seenBefore?.text).toBe(
+      "7 times - last fix restart_pod - worked 7 of 7 - about 3 min",
+    );
+    expect(ai.seenBefore?.cases).toHaveLength(3);
+    const none = toIncidentDetail(incidentDetailSchema.parse(fallbackDetailJson), events);
+    expect(none.seenBefore?.text).toBe("No similar past incident");
+    expect(none.seenBefore?.cases).toEqual([]);
   });
 
   it("shows the incident without a timeline when the events could not be loaded", () => {
@@ -338,6 +434,36 @@ describe("the timeline", () => {
       recorded("reasoning_shadow", { result: { decision: "abstain", selected_hypothesis: null } }),
     )[0];
     expect(abstained!.detail).toBe("abstained · not the diagnosis");
+  });
+
+  it("names the AI's diagnosis and a fallback to the rules for what they are", () => {
+    const diagnosed = toTimeline(
+      recorded("diagnosed", {
+        status: "diagnosed",
+        category: "memory_exhaustion",
+        provider: "lovable-gateway",
+        model: "google/gemini-3.8-flash",
+      }),
+    )[0];
+    expect(diagnosed).toMatchObject({
+      title: "AI diagnosis",
+      detail: "Memory exhaustion · lovable-gateway:google/gemini-3.8-flash",
+    });
+    const abstained = toTimeline(recorded("diagnosed", { status: "abstained", category: null }))[0];
+    expect(abstained!.detail).toBe("abstained");
+    const proposed = toTimeline(
+      recorded("diagnosed", { status: "proposed", proposed_cause: "dns_failure" }),
+    )[0];
+    expect(proposed!.detail).toBe("proposed Dns failure");
+    expect(toTimeline(recorded("diagnosed", "text"))[0]).toMatchObject({
+      title: "AI diagnosis",
+      detail: "no cause named",
+    });
+    expect(
+      toTimeline(
+        recorded("diagnosis_fallback", { status: "fallback", fallback_reason: "timeout" }),
+      )[0],
+    ).toMatchObject({ title: "Rules diagnosis (AI did not decide)", detail: "Timeout" });
   });
 
   it("reads a shadow result with nothing in it without throwing", () => {

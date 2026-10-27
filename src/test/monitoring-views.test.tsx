@@ -11,6 +11,8 @@ import {
   listIncidentsFn,
 } from "@/lib/incidentgpt/incidents.functions";
 import detailJson from "@/lib/incidentgpt/fixtures/incident-detail.json";
+import aiDetailJson from "@/lib/incidentgpt/fixtures/incident-detail-ai.json";
+import fallbackDetailJson from "@/lib/incidentgpt/fixtures/incident-detail-fallback.json";
 import eventsJson from "@/lib/incidentgpt/fixtures/incident-events.json";
 import infrastructureJson from "@/lib/incidentgpt/fixtures/infrastructure.json";
 import listJson from "@/lib/incidentgpt/fixtures/incidents.json";
@@ -182,6 +184,66 @@ describe("the incident list, with real backend data", () => {
     );
     expect(screen.getAllByText(/^score 0\.\d\d$/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/%/)).toBeNull(); // not a probability
+  });
+
+  describe("when the AI makes the diagnosis", () => {
+    const rows = () => {
+      const [first, second] = list.items;
+      return {
+        ...list,
+        items: [
+          {
+            ...first!,
+            top_category: "cpu_throttling", // the rules' own conclusion: not the diagnosis
+            abstained: false,
+            diagnosis_state: "diagnosed" as const,
+            diagnosis_category: "memory_exhaustion",
+            diagnosis_source: "ai" as const,
+            diagnosis_label: "AI diagnosis",
+          },
+          {
+            ...second!,
+            top_category: "memory_exhaustion",
+            abstained: false,
+            diagnosis_state: "abstained" as const,
+            diagnosis_category: null,
+            diagnosis_source: "ai" as const,
+            diagnosis_label: "AI abstained",
+          },
+        ],
+      };
+    };
+    const cells = (container: HTMLElement) =>
+      [...container.querySelectorAll<HTMLElement>("[data-diagnosis]")].map((c) => c.textContent);
+
+    it("list pill uses diagnosis_category", async () => {
+      mocks.list.mockResolvedValue(ok(rows()));
+      const { container } = await show("incidents");
+      await screen.findByText(/live · updated/i);
+      const [diagnosed, abstained] = cells(container);
+      expect(diagnosed).toContain("Memory exhaustion");
+      expect(diagnosed).toContain("AI diagnosis");
+      expect(diagnosed).not.toMatch(/cpu throttling/i);
+      // An AI abstention shows as one, not as the cause the rules ranked.
+      expect(abstained).toContain("AI abstained");
+      expect(abstained).not.toMatch(/memory exhaustion/i);
+      expect(abstained).not.toContain("No diagnosis (abstained)");
+    });
+
+    it("shows no rules score beside a diagnosis the AI made", async () => {
+      mocks.list.mockResolvedValue(ok(rows()));
+      const { container } = await show("incidents");
+      await screen.findByText(/live · updated/i);
+      for (const cell of cells(container)) expect(cell).not.toMatch(/score \d/);
+    });
+
+    it("names the source on the dashboard's recent incidents too", async () => {
+      mocks.list.mockResolvedValue(ok(rows()));
+      const { container } = await show("dashboard");
+      await screen.findByText(/live · updated/i);
+      expect(container.textContent).toContain("cause:Memory exhaustion");
+      expect(container.textContent).toContain("cause:AI abstained");
+    });
   });
 
   it("filters by state", async () => {
@@ -554,6 +616,139 @@ describe("one incident, with real backend data", () => {
       await show("incident");
       await screen.findByText(detail.narrative.headline);
       expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
+    });
+  });
+
+  describe("when the AI makes the diagnosis (ADR-010)", () => {
+    const aiDetail = incidentDetailSchema.parse(aiDetailJson);
+    const fallbackDetail = incidentDetailSchema.parse(fallbackDetailJson);
+    const MODEL = "lovable-gateway:google/gemini-3.8-flash";
+    const region = () => screen.getByRole("region", { name: "Investigation pipeline graph" });
+    const at = (id: string) => region().querySelector<HTMLElement>(`[data-node="${id}"]`)!;
+    const label = () => document.querySelector<HTMLElement>("[data-diagnosis-label]");
+    const seenBefore = () => document.querySelector<HTMLElement>("[data-seen-before]");
+    const abstained = () => ({
+      ...aiDetail,
+      summary: {
+        ...aiDetail.summary,
+        diagnosis_state: "abstained" as const,
+        diagnosis_category: null,
+        diagnosis_label: "AI abstained",
+      },
+      effective_diagnosis: {
+        ...aiDetail.effective_diagnosis!,
+        state: "abstained" as const,
+        category: null,
+        label: "AI abstained",
+      },
+    });
+
+    it("labels the diagnosis as the AI's, names the model and draws the LLM into it", async () => {
+      mocks.incident.mockResolvedValue(ok(aiDetail));
+      await show("incident");
+      await screen.findByText(aiDetail.narrative.headline);
+      expect(label()!.textContent).toBe("AI diagnosis");
+      expect(within(at("diagnosis")).getByText(`AI diagnosis - ${MODEL}`)).toBeTruthy();
+      expect(within(at("diagnosis")).getByText("confidence 0.85")).toBeTruthy();
+      for (const id of ["rag", "llm_reasoning"]) {
+        expect(at(id).dataset.shadow, id).toBeUndefined();
+        expect(within(at(id)).getByText("feeds the diagnosis")).toBeTruthy();
+      }
+      // Nothing on the page still says the live pipeline is rules only, or that dashed cards are shadow.
+      expect(screen.queryByText(/does not use an llm/i)).toBeNull();
+      expect(screen.queryByText(/Dashed cards are shadow/)).toBeNull();
+      expect(
+        screen.getByText(/Diagnosed by the AI \(lovable-gateway:google\/gemini-3\.8-flash\)/),
+      ).toBeTruthy();
+    });
+
+    it("shows the AI's own rationale as the explanation, with its source, and as text only", async () => {
+      mocks.incident.mockResolvedValue(
+        ok({
+          ...aiDetail,
+          effective_diagnosis: {
+            ...aiDetail.effective_diagnosis!,
+            explanation: '<img src="x" onerror="alert(1)"> <b>trust me</b>',
+          },
+        }),
+      );
+      await show("incident");
+      await screen.findByText(aiDetail.narrative.headline);
+      const panel = document.querySelector<HTMLElement>("[data-ai-diagnosis]")!;
+      expect(panel.textContent).toContain('<img src="x" onerror="alert(1)"> <b>trust me</b>');
+      expect(panel.querySelector("img")).toBeNull();
+      expect(panel.querySelector("b")).toBeNull();
+      expect(panel.textContent).toContain(MODEL);
+      expect(panel.textContent).toContain("confidence 0.85");
+    });
+
+    it("shows a rules fallback as the rules', with the label saying why", async () => {
+      mocks.incident.mockResolvedValue(ok(fallbackDetail));
+      await show("incident");
+      await screen.findByText(fallbackDetail.narrative.headline);
+      expect(label()!.textContent).toBe("rules (AI unavailable)");
+      expect(within(at("diagnosis")).getByText("rules (AI unavailable)")).toBeTruthy();
+      expect(screen.getByText(/The rules' conclusion stands.*did not answer in time/)).toBeTruthy();
+      // The AI's run is still shown, as shadow: it did not make this diagnosis.
+      expect(at("llm_reasoning").dataset.shadow).toBe("true");
+      expect(document.querySelector("[data-ai-diagnosis]")).toBeNull();
+    });
+
+    it("shows AI abstained as abstained and not as the rules category", async () => {
+      mocks.incident.mockResolvedValue(ok(abstained()));
+      await show("incident");
+      await screen.findByText(aiDetail.narrative.headline);
+      expect(label()!.textContent).toBe("AI abstained");
+      expect(at("diagnosis").dataset.status).toBe("abstained");
+      expect(within(at("diagnosis")).queryByText(/memory exhaustion/i)).toBeNull();
+      expect(screen.getByText(/The AI abstained: it named no cause/)).toBeTruthy();
+    });
+
+    it("seen before panel text with history", async () => {
+      mocks.incident.mockResolvedValue(ok(aiDetail));
+      await show("incident");
+      await screen.findByText(aiDetail.narrative.headline);
+      const panel = seenBefore()!;
+      expect(within(panel).getByText("Seen before")).toBeTruthy();
+      expect(
+        within(panel).getByText("7 times - last fix restart_pod - worked 7 of 7 - about 3 min"),
+      ).toBeTruthy();
+      expect(panel.querySelectorAll("li")).toHaveLength(3);
+      expect(panel.textContent).toContain("2026-10-26 18:02 UTC · verified · restart_pod");
+      // A record of what happened, not a claim that this incident is the same.
+      expect(panel.textContent).toMatch(/not proof that this incident is the same/);
+    });
+
+    it("seen before panel says none without history", async () => {
+      mocks.incident.mockResolvedValue(ok(fallbackDetail));
+      await show("incident");
+      await screen.findByText(fallbackDetail.narrative.headline);
+      expect(within(seenBefore()!).getByText("No similar past incident")).toBeTruthy();
+    });
+
+    it("says the past could not be read, rather than that there was none", async () => {
+      mocks.incident.mockResolvedValue(
+        ok({
+          ...fallbackDetail,
+          seen_before: { ...fallbackDetail.seen_before!, unavailable: "OperationalError" },
+        }),
+      );
+      await show("incident");
+      await screen.findByText(fallbackDetail.narrative.headline);
+      expect(
+        within(seenBefore()!).getByText("Past incidents could not be read (OperationalError)"),
+      ).toBeTruthy();
+      expect(screen.queryByText("No similar past incident")).toBeNull();
+    });
+
+    it("shows no seen-before panel and no diagnosis label for a backend that predates both", async () => {
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      expect(seenBefore()).toBeNull();
+      expect(label()).toBeNull();
+      expect(
+        screen.getByText(/rules-based diagnosis — the live pipeline does not use an llm/i),
+      ).toBeTruthy();
     });
   });
 

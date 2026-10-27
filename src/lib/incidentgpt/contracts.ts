@@ -36,6 +36,50 @@ export interface MetricSeries {
   points: MetricPoint[];
 }
 
+export type DiagnosisState = "pending" | "diagnosed" | "proposed" | "abstained";
+export type DiagnosisSource = "rules" | "ai";
+
+/**
+ * What an incident's diagnosis is, and who made it (ADR-010): the AI's when it decided, the rules' when
+ * the AI did not (a fallback says why in `label` and `fallbackReason`). `null` on an incident from a
+ * backend that predates ADR-010, which said nothing about it.
+ */
+export interface DiagnosisView {
+  state: DiagnosisState;
+  source: DiagnosisSource;
+  /** The backend's label, shown as is. */
+  label: string;
+  /** Raw category (snake_case); null when nobody named one. */
+  category: string | null;
+  /** A cause the AI named outside the remediation catalog: shown, never planned from. */
+  proposedCause: string | null;
+  /** The AI's own rationale. Only ever the AI's: a rules diagnosis has none. */
+  explanation: string | null;
+  confidence: number | null;
+  /** "provider:model" of the run that decided. */
+  model: string | null;
+  grounded: boolean | null;
+  fallbackReason: "ai_failed" | "ungrounded" | "timeout" | "not_run" | null;
+  /** Ids of the past cases the AI was shown. History, never evidence. */
+  similarCases: string[];
+  /** Set when the past could not be read for this diagnosis. */
+  casesUnavailable: string | null;
+  generatedAt: string | null;
+}
+
+/** What the incident memory recalls for an incident like this one (ADR-011). A record of history. */
+export interface SeenBeforeView {
+  occurrences: number;
+  attempts: number;
+  lastSeen: string | null;
+  /** The past could not be read: shown as that, never as an empty history. */
+  unavailable: string | null;
+  /** One line, worded only from the fields recalled. */
+  text: string;
+  /** The most recent past cases, newest first. */
+  cases: { id: string; text: string }[];
+}
+
 export interface IncidentSummary {
   id: string;
   /** A label built from real fields (failure family + workload); the backend has no incident title. */
@@ -54,9 +98,17 @@ export interface IncidentSummary {
   failureFamily: string | null;
   /** The backend's pipeline stage, as it names it (e.g. "DIAGNOSING", "AWAITING APPROVAL"). */
   stage: string;
+  /** The RULES abstained from naming a cause. What the diagnosis is lives in `diagnosisState`. */
   abstained: boolean;
-  /** The top hypothesis' category, or null when the backend abstained from naming a cause. */
+  /** The diagnosis' category (humanized): the AI's when it decided, the rules' otherwise; null when
+   * nobody named one. For a backend that predates ADR-010 it is the rules' top category. */
   rootCauseSummary: string | null;
+  /** Where the diagnosis stands (ADR-010). Derived from the rules' fields for an older backend. */
+  diagnosisState: DiagnosisState;
+  /** Who made it. `"rules"` unless the AI decided. */
+  diagnosisSource: DiagnosisSource;
+  /** The backend's own label: "rules", "AI diagnosis", "AI abstained", "rules (AI unavailable)", ... */
+  diagnosisLabel: string;
   /** The top hypothesis' weighted-sum score, 0-1. It is not a calibrated probability. */
   topScore: number | null;
   signalCount: number;
@@ -186,8 +238,9 @@ export interface RemediationStageView {
 }
 
 /**
- * What an LLM said about an incident when it was run BESIDE the pipeline (shadow). It is not the
- * diagnosis: the diagnosis is the rules'. Shown only labelled, next to what the rules concluded.
+ * What an LLM said about an incident. Beside the pipeline (shadow) it is not the diagnosis: the
+ * diagnosis is the rules', and this is shown only labelled, next to what the rules concluded. When
+ * the AI made the diagnosis (ADR-010) this is the same run, and `DiagnosisView` says so.
  */
 export interface ShadowView {
   provider: string | null;
@@ -255,16 +308,22 @@ export interface IncidentDetail extends IncidentSummary {
   metrics: MetricSeries[] | null;
   /** Not provided by the backend: `null` in live data. */
   topology: TopologyGraph | null;
-  aiExplanation?: string | null; // only rendered when supplied by backend
+  /** The AI's own rationale, when the AI made the diagnosis; `null` otherwise (never a shadow run's). */
+  aiExplanation?: string | null;
+  /** What the diagnosis is and who made it; `null` when the backend does not say (an older one). */
+  diagnosis: DiagnosisView | null;
+  /** What the incident memory recalls; `null` when the backend says nothing (older, or no scope yet). */
+  seenBefore: SeenBeforeView | null;
   /** Lovable's proposal cards (a command, a blast radius). The backend provides neither: `null`
    * in live data. Approval and execution stay disabled. */
   remediations: RemediationProposal[] | null;
   /** What the backend console planned, allowed, approved, executed and verified: read-only.
    * `null` when the backend does not report it (an older one, or the demo incident). */
   remediationState: RemediationStageView[] | null;
-  /** The LLM's separate, labelled opinion (shadow mode). `null` when none was recorded: the
-   * worker is off, has not reached this incident yet, or the backend does not report it. It is
-   * never the diagnosis, and `aiExplanation` stays `null` because of it. */
+  /** The LLM run recorded for this incident. `null` when none was: the worker is off, has not
+   * reached the incident yet, or the backend does not report it. In shadow mode it is only ever a
+   * separate, labelled opinion; when the AI made the diagnosis (`diagnosis.source === "ai"`) the same
+   * run is the diagnosis, and `diagnosis` says so. */
   shadow: ShadowView | null;
 }
 

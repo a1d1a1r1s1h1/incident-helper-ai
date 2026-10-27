@@ -14,6 +14,13 @@ import { z } from "zod";
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Who made the diagnosis and where it stands (ADR-010). `top_category` and `abstained` below are the
+// RULES' own conclusion either way; these say what the incident's diagnosis actually is. All of the
+// summary's diagnosis fields are `.nullish()` so a backend that predates them still parses: the
+// mapper then derives the diagnosis from the rules' fields, which is what such a backend meant.
+export const diagnosisStateSchema = z.enum(["pending", "diagnosed", "proposed", "abstained"]);
+export const diagnosisSourceSchema = z.enum(["rules", "ai"]);
+
 // "resolved" is deliberately not a state: nothing in the pipeline verifies that an
 // old incident was fixed, so the backend only ever says "active" or "past".
 export const incidentSummarySchema = z.object({
@@ -34,6 +41,10 @@ export const incidentSummarySchema = z.object({
   pipeline_version: z.string().nullable(),
   pipeline_stage: z.string(),
   enrichment_ticks: z.number(),
+  diagnosis_state: diagnosisStateSchema.nullish(),
+  diagnosis_category: z.string().nullish(),
+  diagnosis_source: diagnosisSourceSchema.nullish(),
+  diagnosis_label: z.string().nullish(),
 });
 
 export const incidentListSchema = z.object({
@@ -106,7 +117,52 @@ export const remediationSchema = z.object({
   verification: remediationStageSchema,
 });
 
-// What an LLM said when it was run beside the pipeline. Not the diagnosis (`diagnosis` stays null).
+// What the incident's diagnosis is, and who made it (ADR-010). `source` is "ai" when the AI decided; a "rules"
+// result after the AI failed carries a `fallback_reason` and says so in `label`. "proposed" is a cause outside
+// the remediation catalog: shown, never planned from. An AI abstention stays "abstained" (no fallback).
+export const effectiveDiagnosisSchema = z.object({
+  state: diagnosisStateSchema,
+  source: diagnosisSourceSchema,
+  label: z.string(),
+  category: z.string().nullable(),
+  proposed_cause: z.string().nullable(),
+  explanation: z.string().nullable(),
+  confidence: z.number().nullable(),
+  model: z.string().nullable(),
+  grounded: z.boolean().nullable(),
+  fallback_reason: z.enum(["ai_failed", "ungrounded", "timeout", "not_run"]).nullable(),
+  similar_cases: z.array(z.string()),
+  cases_unavailable: z.string().nullable(),
+  generated_at: z.string().nullable(),
+});
+
+// What the incident memory recalls for an incident like this one (ADR-011). A record of history: how often
+// it was seen, what was tried and how it turned out. `unavailable` means the past could not be read, which is
+// never the same as an empty history.
+export const seenBeforeSchema = z.object({
+  occurrences: z.number(),
+  attempts: z.number(),
+  last_seen: z.string().nullable(),
+  actions: z.array(
+    z.object({ action: z.string(), verified: z.number(), not_verified: z.number() }),
+  ),
+  average_seconds_to_resolve: z.number().nullable(),
+  recent_cases: z.array(
+    z.object({
+      case_id: z.string(),
+      concluded_at: z.string(),
+      outcome: z.string(),
+      action: z.string().nullable(),
+      workload: z.string(),
+      confirmation: z.string(),
+      disputed: z.boolean(),
+    }),
+  ),
+  unavailable: z.string().nullable(),
+});
+
+// What an LLM said when it was run beside the pipeline (shadow). In `shadow` mode that is all it is; in `ai`
+// mode the same run may be the diagnosis, and `effective_diagnosis` says which.
 export const shadowRetrievalSchema = z.object({
   enabled: z.boolean(),
   error: z.boolean(),
@@ -144,8 +200,13 @@ export const incidentDetailSchema = z.object({
   evidence: z.array(evidenceFeatureSchema),
   evidence_pointers: z.record(z.string(), z.json()).nullable(),
   narrative: narrativeSchema,
-  // The LLM's diagnosis. Null: the live pipeline is rules-only.
+  // The raw stored AI record (ADR-010): null unless the AI decided. It is a record, not display text:
+  // `effective_diagnosis` is what it means, and the only thing the UI reads.
   diagnosis: z.record(z.string(), z.json()).nullable(),
+  // Absent from a backend older than ADR-010: the UI then derives the diagnosis from the rules' fields.
+  effective_diagnosis: effectiveDiagnosisSchema.nullish(),
+  // Absent from a backend older than ADR-011, null when it has nothing to say (no scope yet).
+  seen_before: seenBeforeSchema.nullish(),
   // Absent from a backend older than the remediation-state endpoint: the graph then shows
   // those five stages as unavailable instead of guessing.
   remediation: remediationSchema.nullish(),
@@ -246,6 +307,8 @@ export const resourceMetricsSchema = z.object({
   unavailable: z.array(z.string()),
 });
 
+export type EffectiveDiagnosis = z.infer<typeof effectiveDiagnosisSchema>;
+export type SeenBefore = z.infer<typeof seenBeforeSchema>;
 export type IncidentSummary = z.infer<typeof incidentSummarySchema>;
 export type IncidentList = z.infer<typeof incidentListSchema>;
 export type IncidentDetail = z.infer<typeof incidentDetailSchema>;
