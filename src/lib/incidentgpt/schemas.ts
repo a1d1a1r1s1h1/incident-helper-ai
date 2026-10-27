@@ -218,6 +218,25 @@ export const incidentDetailSchema = z.object({
     .nullable(),
 });
 
+// One incident's own numbers over its evidence window, read from Prometheus by the backend. A series it could
+// not read is absent and named in `unavailable`: never a zero, never a default. Where several pods answer, the
+// series is the highest of them at each time (the label says so).
+export const incidentMetricsSchema = z.object({
+  as_of: z.string(),
+  window_start: z.string(),
+  window_end: z.string(),
+  step_seconds: z.number(),
+  series: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      unit: z.enum(["%", "replicas", "restarts"]),
+      points: z.array(z.object({ t: z.string(), value: z.number() })),
+    }),
+  ),
+  unavailable: z.array(z.string()),
+});
+
 export const incidentEventSchema = z.object({
   event_id: z.number(),
   event_type: z.string(),
@@ -312,6 +331,7 @@ export type SeenBefore = z.infer<typeof seenBeforeSchema>;
 export type IncidentSummary = z.infer<typeof incidentSummarySchema>;
 export type IncidentList = z.infer<typeof incidentListSchema>;
 export type IncidentDetail = z.infer<typeof incidentDetailSchema>;
+export type IncidentMetrics = z.infer<typeof incidentMetricsSchema>;
 export type IncidentEvent = z.infer<typeof incidentEventSchema>;
 export type IncidentEventList = z.infer<typeof incidentEventListSchema>;
 export type ServiceStatus = z.infer<typeof serviceStatusSchema>;

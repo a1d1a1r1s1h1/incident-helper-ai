@@ -20,6 +20,7 @@ import { useViewData, type ViewState } from "./data-mode";
 import { fixtures } from "./fixtures";
 import {
   getIncidentFn,
+  getIncidentMetricsFn,
   getInfrastructureFn,
   getResourceMetricsFn,
   getStatusFn,
@@ -92,6 +93,8 @@ export function useIncidentsView(): ViewState<IncidentSummary[]> {
 export function useIncidentView(id: string): ViewState<IncidentDetail> {
   const getOne = useServerFn(getIncidentFn);
   const getEvents = useServerFn(listIncidentEventsFn);
+  const getMetrics = useServerFn(getIncidentMetricsFn);
+  const getInfrastructure = useServerFn(getInfrastructureFn);
   return useViewData({
     key: ["incident", id],
     live: async (): Promise<ApiResult<IncidentDetail>> => {
@@ -99,16 +102,23 @@ export function useIncidentView(id: string): ViewState<IncidentDetail> {
       if (!UUID_PATTERN.test(id)) {
         return { ok: false, error: { kind: "not_found", message: "Not a valid incident id" } };
       }
-      const [detail, events] = await Promise.all([
+      const [detail, events, metrics, infrastructure] = await Promise.all([
         getOne({ data: { incidentId: id } }),
         getEvents({ data: { incidentId: id, after: 0 } }),
+        getMetrics({ data: { incidentId: id } }),
+        getInfrastructure(),
       ]);
       if (!detail.ok) return detail;
-      // The timeline supports the incident: if only it fails, the incident still shows.
+      // Everything but the incident itself supports it: the timeline, its own metrics, and the infrastructure
+      // view its services' health comes from. If only one of them fails, the incident still shows, and what
+      // failed says so (the metrics are null, the health is unknown) rather than being filled in.
       return {
         ok: true,
         fetchedAt: detail.fetchedAt,
-        data: toIncidentDetail(detail.data, events.ok ? events.data : null),
+        data: toIncidentDetail(detail.data, events.ok ? events.data : null, {
+          metrics: metrics.ok ? metrics.data : null,
+          infrastructure: infrastructure.ok ? infrastructure.data : null,
+        }),
       };
     },
     fixture: () => fixtures.incident(id),

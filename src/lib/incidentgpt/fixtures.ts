@@ -341,6 +341,7 @@ const detail: IncidentDetail = {
     series("mem", "payments-api memory", "%", 55, 6, 36, 45),
     series("err", "checkout 5xx rate", "%", 1, 0.5, 38, 33),
   ],
+  metricsUnavailable: [],
   topology,
   aiExplanation: null,
   // The demo is simulated and says nothing about who diagnosed it, or what the incident memory recalls.

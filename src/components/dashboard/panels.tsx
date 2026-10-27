@@ -39,7 +39,9 @@ export function StatusDot({ status, pulse }: { status: HealthStatus; pulse?: boo
   const s = STATUS_STYLE[status];
   return (
     <span className="relative inline-flex size-2.5" aria-hidden="true">
-      {pulse && <span className={cn("absolute inset-0 animate-ping rounded-full opacity-60", s.dot)} />}
+      {pulse && (
+        <span className={cn("absolute inset-0 animate-ping rounded-full opacity-60", s.dot)} />
+      )}
       <span className={cn("relative inline-flex size-2.5 rounded-full", s.dot)} />
     </span>
   );
@@ -73,10 +75,22 @@ export type SystemOverview = {
   lastRefresh: string | null;
 };
 
-function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string }) {
+function Stat({
+  label,
+  value,
+  sub,
+  tone,
+}: {
+  label: string;
+  value: ReactNode;
+  sub?: ReactNode;
+  tone?: string;
+}) {
   return (
     <div className="min-w-0 px-4 py-3">
-      <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{label}</div>
+      <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+        {label}
+      </div>
       <div className={cn("mt-1 truncate text-2xl font-semibold tabular-nums", tone)}>{value}</div>
       {sub && <div className="mt-0.5 truncate text-xs text-muted-foreground">{sub}</div>}
     </div>
@@ -92,9 +106,13 @@ export function SystemHealthBar({ o }: { o: SystemOverview }) {
         <div className="col-span-2 flex items-center gap-3 px-4 py-3 sm:col-span-3 lg:col-span-1">
           <StatusDot status={o.status} pulse={o.status !== "healthy" && o.status !== "unknown"} />
           <div>
-            <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">System</div>
+            <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              System
+            </div>
             <div className={cn("text-xl font-semibold", s.text)}>{s.label}</div>
-            {o.statusBasis && <div className="text-[11px] text-muted-foreground">{o.statusBasis}</div>}
+            {o.statusBasis && (
+              <div className="text-[11px] text-muted-foreground">{o.statusBasis}</div>
+            )}
           </div>
         </div>
         <Stat
@@ -115,7 +133,9 @@ export function SystemHealthBar({ o }: { o: SystemOverview }) {
         />
         <Stat
           label="Services"
-          value={o.services ? `${o.services.healthy}/${o.services.healthy + o.services.unhealthy}` : dash}
+          value={
+            o.services ? `${o.services.healthy}/${o.services.healthy + o.services.unhealthy}` : dash
+          }
           sub={o.services ? `${o.services.unhealthy} unhealthy` : "no telemetry"}
         />
         <Stat
@@ -124,13 +144,17 @@ export function SystemHealthBar({ o }: { o: SystemOverview }) {
           sub={o.clusters ? undefined : "no telemetry"}
         />
         <div className="px-4 py-3">
-          <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Backend</div>
+          <div className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+            Backend
+          </div>
           <div className="mt-1.5 flex items-center gap-2 text-sm">
             <StatusDot status={o.backend === "connected" ? "healthy" : "unknown"} />
             {o.backend === "connected" ? "Connected" : "Demo data"}
           </div>
           <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-            {o.lastRefresh ? `refreshed ${new Date(o.lastRefresh).toISOString().slice(11, 19)} UTC` : "never refreshed"}
+            {o.lastRefresh
+              ? `refreshed ${new Date(o.lastRefresh).toISOString().slice(11, 19)} UTC`
+              : "never refreshed"}
             {o.database ? ` · db ${o.database}` : ""}
           </div>
         </div>
@@ -146,7 +170,8 @@ const SEVERITY_ORDER: Record<string, number> = { sev1: 0, sev2: 1, sev3: 2, sev4
 /** Active incidents first, then by severity where there is one, then newest. */
 export function IncidentsPanel({ items }: { items: IncidentSummary[] }) {
   const now = Date.now();
-  if (items.length === 0) return <EmptyState title="No incidents" hint="The backend has not detected any incidents." />;
+  if (items.length === 0)
+    return <EmptyState title="No incidents" hint="The backend has not detected any incidents." />;
   const sorted = [...items].sort(
     (a, b) =>
       (a.state === "active" ? 0 : 1) - (b.state === "active" ? 0 : 1) ||
@@ -163,7 +188,13 @@ export function IncidentsPanel({ items }: { items: IncidentSummary[] }) {
             className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/40"
             aria-label={`Investigate ${i.title}`}
           >
-            <span className={cn("w-0.5 self-stretch rounded-full", i.severity === "sev1" ? "bg-destructive" : "bg-transparent")} aria-hidden="true" />
+            <span
+              className={cn(
+                "w-0.5 self-stretch rounded-full",
+                i.severity === "sev1" ? "bg-destructive" : "bg-transparent",
+              )}
+              aria-hidden="true"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 {i.severity && <SeverityBadge severity={i.severity} />}
@@ -199,7 +230,12 @@ function Bar({ parts }: { parts: { v: number; cls: string; label: string }[] }) 
   return (
     <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
       {parts.map((p) => (
-        <div key={p.label} className={p.cls} style={{ width: `${(p.v / total) * 100}%` }} title={`${p.label}: ${p.v}`} />
+        <div
+          key={p.label}
+          className={p.cls}
+          style={{ width: `${(p.v / total) * 100}%` }}
+          title={`${p.label}: ${p.v}`}
+        />
       ))}
     </div>
   );
@@ -207,25 +243,39 @@ function Bar({ parts }: { parts: { v: number; cls: string; label: string }[] }) 
 
 export function KubeHealthPanel({ k }: { k: KubeHealth }) {
   const rows = [
-    { name: "Pods", parts: [
-      { v: k.pods.running, cls: "bg-success", label: "running" },
-      { v: k.pods.pending, cls: "bg-primary", label: "pending" },
-      { v: k.pods.restarting, cls: "bg-warning", label: "restarting" },
-      { v: k.pods.failed, cls: "bg-destructive", label: "failed" },
-    ] },
-    { name: "Nodes", parts: [
-      { v: k.nodes.ready, cls: "bg-success", label: "ready" },
-      { v: k.nodes.notReady, cls: "bg-destructive", label: "not ready" },
-    ] },
-    { name: "Deployments", parts: [
-      { v: k.deployments.available, cls: "bg-success", label: "available" },
-      { v: k.deployments.degraded, cls: "bg-warning", label: "degraded" },
-    ] },
+    {
+      name: "Pods",
+      parts: [
+        { v: k.pods.running, cls: "bg-success", label: "running" },
+        { v: k.pods.pending, cls: "bg-primary", label: "pending" },
+        { v: k.pods.restarting, cls: "bg-warning", label: "restarting" },
+        { v: k.pods.failed, cls: "bg-destructive", label: "failed" },
+      ],
+    },
+    {
+      name: "Nodes",
+      parts: [
+        { v: k.nodes.ready, cls: "bg-success", label: "ready" },
+        { v: k.nodes.notReady, cls: "bg-destructive", label: "not ready" },
+      ],
+    },
+    {
+      name: "Deployments",
+      parts: [
+        { v: k.deployments.available, cls: "bg-success", label: "available" },
+        { v: k.deployments.degraded, cls: "bg-warning", label: "degraded" },
+      ],
+    },
     ...(k.services
-      ? [{ name: "Services", parts: [
-          { v: k.services.healthy, cls: "bg-success", label: "healthy" },
-          { v: k.services.unhealthy, cls: "bg-destructive", label: "unhealthy" },
-        ] }]
+      ? [
+          {
+            name: "Services",
+            parts: [
+              { v: k.services.healthy, cls: "bg-success", label: "healthy" },
+              { v: k.services.unhealthy, cls: "bg-destructive", label: "unhealthy" },
+            ],
+          },
+        ]
       : []),
   ];
   return (
@@ -236,7 +286,9 @@ export function KubeHealthPanel({ k }: { k: KubeHealth }) {
             <span className="text-sm">{r.name}</span>
             <span className="flex flex-wrap justify-end gap-x-2 font-mono text-[11px] text-muted-foreground">
               {r.parts.map((p) => (
-                <span key={p.label}>{p.v} {p.label}</span>
+                <span key={p.label}>
+                  {p.v} {p.label}
+                </span>
               ))}
             </span>
           </div>
@@ -251,27 +303,46 @@ export function KubeHealthPanel({ k }: { k: KubeHealth }) {
 
 const KIND_ICON = { cluster: Boxes, node: Server, service: Network };
 
-export function TopologyPanel({ topology }: { topology: NonNullable<TelemetrySnapshot["topology"]> }) {
+export function TopologyPanel({
+  topology,
+}: {
+  topology: NonNullable<TelemetrySnapshot["topology"]>;
+}) {
   const byId = new Map(topology.nodes.map((n) => [n.id, n]));
   const children = (id: string) =>
-    topology.edges.filter((e) => e.from === id).map((e) => byId.get(e.to)).filter((n): n is NonNullable<typeof n> => !!n);
+    topology.edges
+      .filter((e) => e.from === id)
+      .map((e) => byId.get(e.to))
+      .filter((n): n is NonNullable<typeof n> => !!n);
   const targets = new Set(topology.edges.map((e) => e.to));
   const roots = topology.nodes.filter((n) => !targets.has(n.id));
   if (topology.nodes.length === 0) return <EmptyState title="No topology reported" />;
 
-  const render = (n: (typeof topology.nodes)[number], depth: number, seen: Set<string>): ReactNode => {
+  const render = (
+    n: (typeof topology.nodes)[number],
+    depth: number,
+    seen: Set<string>,
+  ): ReactNode => {
     if (seen.has(n.id)) return null;
     const next = new Set(seen).add(n.id);
     const Icon = KIND_ICON[n.kind];
     return (
       <li key={`${n.id}-${depth}`}>
-        <div className="flex items-center gap-2 rounded px-2 py-1 hover:bg-accent/40" style={{ paddingLeft: depth * 16 + 8 }}>
+        <div
+          className="flex items-center gap-2 rounded px-2 py-1 hover:bg-accent/40"
+          style={{ paddingLeft: depth * 16 + 8 }}
+        >
           <Icon className="size-3.5 text-muted-foreground" />
           <span className="font-mono text-xs">{n.name}</span>
           <span className="font-mono text-[10px] uppercase text-muted-foreground">{n.kind}</span>
-          <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] uppercase text-muted-foreground"><StatusDot status={n.status} />{n.status}</span>
+          <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] uppercase text-muted-foreground">
+            <StatusDot status={n.status} />
+            {n.status}
+          </span>
         </div>
-        {children(n.id).length > 0 && <ul>{children(n.id).map((c) => render(c, depth + 1, next))}</ul>}
+        {children(n.id).length > 0 && (
+          <ul>{children(n.id).map((c) => render(c, depth + 1, next))}</ul>
+        )}
       </li>
     );
   };
@@ -288,10 +359,15 @@ export function ActivityFeed({ events }: { events: ActivityEvent[] }) {
     <ol className="relative space-y-3 border-l border-border pl-4">
       {sorted.map((e) => (
         <li key={e.id} className="relative">
-          <span className="absolute -left-[21px] top-1.5 size-2 rounded-full border border-border bg-primary" aria-hidden="true" />
+          <span
+            className="absolute -left-[21px] top-1.5 size-2 rounded-full border border-border bg-primary"
+            aria-hidden="true"
+          />
           <div className="text-sm">{e.label}</div>
           {e.detail && <div className="text-xs text-muted-foreground">{e.detail}</div>}
-          <div className="font-mono text-[11px] text-muted-foreground">{e.at.slice(11, 19)} UTC · {e.type}</div>
+          <div className="font-mono text-[11px] text-muted-foreground">
+            {e.at.slice(11, 19)} UTC · {e.type}
+          </div>
         </li>
       ))}
     </ol>

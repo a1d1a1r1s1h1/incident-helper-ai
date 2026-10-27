@@ -26,10 +26,13 @@ import type {
   Evidence,
   Hypothesis,
   IncidentDetail,
+  Health,
   IncidentNarrative,
   IncidentScope,
   IncidentSummary,
+  MetricSeries,
   PipelineStage,
+  TopologyGraph,
   RemediationStageView,
   TimelineEvent,
 } from "./contracts";
@@ -43,6 +46,7 @@ import type {
   IncidentDetail as ApiIncidentDetail,
   IncidentEventList as ApiEventList,
   IncidentList as ApiIncidentList,
+  IncidentMetrics as ApiIncidentMetrics,
   IncidentSummary as ApiIncidentSummary,
   ServiceStatus,
 } from "./schemas";
@@ -318,12 +322,72 @@ function toRemediationState(
 }
 
 /**
+ * The incident's own series, point for point as Prometheus gave them. Nothing is filled in: a series with
+ * fewer points than its neighbours keeps the points it has.
+ */
+export function toMetricSeries(api: ApiIncidentMetrics): MetricSeries[] {
+  return api.series.map((series) => ({
+    key: series.name,
+    label: series.label,
+    unit: series.unit,
+    points: series.points.map((point) => ({ t: point.t, v: point.value })),
+  }));
+}
+
+const INFRA_HEALTH: Record<"healthy" | "degraded" | "critical" | "unknown", Health> = {
+  healthy: "healthy",
+  degraded: "degraded",
+  critical: "down",
+  unknown: "unknown",
+};
+
+/**
+ * The incident's service with the services the backend resolved around it. The backend's upstream services
+ * call this one (the edge points from them to it) and its downstream services are called by it. A service's
+ * health is the infrastructure view's for the workload of that name, and "unknown" where that view did not say
+ * (or was not loaded): nothing is assumed healthy. `null` when the incident has no service to draw yet.
+ */
+export function toIncidentTopology(
+  scope: IncidentScope | null,
+  infrastructure: ApiInfrastructure | null,
+): TopologyGraph | null {
+  const center = scope?.deployment ?? scope?.pod ?? null;
+  if (!scope || !center) return null;
+  const status = new Map(
+    (infrastructure?.topology?.nodes ?? [])
+      .filter((node) => node.kind === "workload")
+      .map((node) => [node.name, node.status] as const),
+  );
+  const names = [...new Set([center, ...scope.upstreamServices, ...scope.downstreamServices])];
+  const edges = [
+    ...scope.upstreamServices
+      .filter((name) => name !== center)
+      .map((name) => ({ from: name, to: center })),
+    ...scope.downstreamServices
+      .filter((name) => name !== center)
+      .map((name) => ({ from: center, to: name })),
+  ];
+  return {
+    nodes: names.map((name) => ({
+      id: name,
+      label: name,
+      kind: "service" as const,
+      health: INFRA_HEALTH[status.get(name) ?? "unknown"],
+    })),
+    edges,
+  };
+}
+
+/**
  * One incident in full. `events` is the timeline, fetched separately: pass `null`
- * if it could not be loaded, and the rest of the incident still shows.
+ * if it could not be loaded, and the rest of the incident still shows. `extras` are
+ * the other things the page reads for it: its own metrics, and the infrastructure
+ * view its services' health comes from. Each is optional and, when missing, claims nothing.
  */
 export function toIncidentDetail(
   api: ApiIncidentDetail,
   events: ApiEventList | null,
+  extras: { metrics?: ApiIncidentMetrics | null; infrastructure?: ApiInfrastructure | null } = {},
 ): IncidentDetail {
   const summary = toIncidentSummary(api.summary);
   const scope = toScope(api);
@@ -344,8 +408,9 @@ export function toIncidentDetail(
     snapshot: api.snapshot
       ? { id: api.snapshot.evidence_snapshot_id, hash: api.snapshot.snapshot_hash }
       : null,
-    metrics: null, // the backend does not serve metrics
-    topology: null, // the backend does not serve a topology graph
+    metrics: extras.metrics ? toMetricSeries(extras.metrics) : null,
+    metricsUnavailable: extras.metrics?.unavailable ?? [],
+    topology: toIncidentTopology(scope, extras.infrastructure ?? null),
     // The AI's own rationale, and only when the AI made the diagnosis: a fallback's is the rules', and a
     // shadow run's opinion is shown as shadow. The raw stored record (`api.diagnosis`) is not display text.
     aiExplanation: diagnosis?.source === "ai" ? diagnosis.explanation : null,

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createIncidentGptClient, IncidentGptError } from "./client.server";
 import detail from "./fixtures/incident-detail.json";
 import events from "./fixtures/incident-events.json";
+import incidentMetrics from "./fixtures/incident-metrics-memory.json";
 import infrastructure from "./fixtures/infrastructure.json";
 import incidents from "./fixtures/incidents.json";
 import metrics from "./fixtures/metrics-resources.json";
@@ -150,6 +151,26 @@ describe("a live request", () => {
     );
   });
 
+  it("fetches an incident's own metrics with no query, and validates what comes back", async () => {
+    const { client, fetch } = liveClient(json(incidentMetrics));
+    const result = await client.getIncidentMetrics(ID);
+    expect(result.series.map((s) => s.name)).toContain("memory_ratio");
+    expect((fetch.mock.calls[0] as unknown as [string])[0]).toBe(
+      `http://localhost:8000/api/v1/incidents/${ID}/metrics`,
+    );
+    // A body that is not the contract is refused loudly, never rendered.
+    const broken = liveClient(json({ ...incidentMetrics, series: "none" }));
+    expect((await failureOf(broken.client.getIncidentMetrics(ID))).kind).toBe("bad_response");
+  });
+
+  it("refuses an id that is not a UUID for the metrics too, before any request", async () => {
+    const { client, fetch } = liveClient(json(incidentMetrics));
+    expect((await failureOf(client.getIncidentMetrics("../../etc/passwd"))).kind).toBe(
+      "bad_request",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("refuses an incident id that is not a UUID before making any request", async () => {
     for (const bad of [
       "../../etc/passwd",
@@ -279,6 +300,7 @@ describe("there is no server-side fixture mode", () => {
     await expect(client.listIncidents()).rejects.toMatchObject({ kind: "unreachable" });
     await expect(client.getIncident(ID)).rejects.toMatchObject({ kind: "unreachable" });
     await expect(client.listIncidentEvents(ID)).rejects.toMatchObject({ kind: "unreachable" });
+    await expect(client.getIncidentMetrics(ID)).rejects.toMatchObject({ kind: "unreachable" });
     await expect(client.getStatus()).rejects.toMatchObject({ kind: "unreachable" });
   });
 

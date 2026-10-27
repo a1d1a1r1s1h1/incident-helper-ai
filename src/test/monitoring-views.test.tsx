@@ -4,6 +4,7 @@ import type { ComponentType, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
   getIncidentFn,
+  getIncidentMetricsFn,
   getInfrastructureFn,
   getResourceMetricsFn,
   getStatusFn,
@@ -14,6 +15,7 @@ import detailJson from "@/lib/incidentgpt/fixtures/incident-detail.json";
 import aiDetailJson from "@/lib/incidentgpt/fixtures/incident-detail-ai.json";
 import fallbackDetailJson from "@/lib/incidentgpt/fixtures/incident-detail-fallback.json";
 import eventsJson from "@/lib/incidentgpt/fixtures/incident-events.json";
+import metricsMemoryJson from "@/lib/incidentgpt/fixtures/incident-metrics-memory.json";
 import infrastructureJson from "@/lib/incidentgpt/fixtures/infrastructure.json";
 import listJson from "@/lib/incidentgpt/fixtures/incidents.json";
 import metricsJson from "@/lib/incidentgpt/fixtures/metrics-resources.json";
@@ -22,6 +24,7 @@ import {
   incidentDetailSchema,
   incidentEventListSchema,
   incidentListSchema,
+  incidentMetricsSchema,
   infrastructureSchema,
   resourceMetricsSchema,
   serviceStatusSchema,
@@ -65,6 +68,7 @@ vi.mock("@/lib/incidentgpt/incidents.functions", () => ({
   getStatusFn: vi.fn(),
   listIncidentsFn: vi.fn(),
   getIncidentFn: vi.fn(),
+  getIncidentMetricsFn: vi.fn(),
   listIncidentEventsFn: vi.fn(),
   getInfrastructureFn: vi.fn(),
   getResourceMetricsFn: vi.fn(),
@@ -73,6 +77,7 @@ vi.mock("@/lib/incidentgpt/incidents.functions", () => ({
 const list = incidentListSchema.parse(listJson);
 const detail = incidentDetailSchema.parse(detailJson);
 const events = incidentEventListSchema.parse(eventsJson);
+const incidentMetrics = incidentMetricsSchema.parse(metricsMemoryJson);
 const status = serviceStatusSchema.parse(statusJson);
 const infrastructure = infrastructureSchema.parse(infrastructureJson);
 const metrics = resourceMetricsSchema.parse(metricsJson);
@@ -82,6 +87,7 @@ const mocks = {
   status: getStatusFn as unknown as Mock,
   list: listIncidentsFn as unknown as Mock,
   incident: getIncidentFn as unknown as Mock,
+  incidentMetrics: getIncidentMetricsFn as unknown as Mock,
   events: listIncidentEventsFn as unknown as Mock,
   infrastructure: getInfrastructureFn as unknown as Mock,
   metrics: getResourceMetricsFn as unknown as Mock,
@@ -96,6 +102,7 @@ function backendUp() {
   mocks.status.mockResolvedValue(ok(status));
   mocks.list.mockResolvedValue(ok(list));
   mocks.incident.mockResolvedValue(ok(detail));
+  mocks.incidentMetrics.mockResolvedValue(ok(incidentMetrics));
   mocks.events.mockResolvedValue(ok(events));
   mocks.infrastructure.mockResolvedValue(ok(infrastructure));
   mocks.metrics.mockResolvedValue(ok(metrics));
@@ -323,15 +330,10 @@ describe("one incident, with real backend data", () => {
     expect(container.textContent).toContain(detail.snapshot!.snapshot_hash!);
   });
 
-  it("marks what the backend does not provide as unavailable, and shows no invented data", async () => {
+  it("marks what the backend still does not provide as unavailable, and shows no invented data", async () => {
+    // The metrics and the dependency graph are served now (see below); remediation proposals are not.
     await show("incident");
     await screen.findByText(detail.narrative.headline);
-    expect(screen.getByText(/Metric time series/).parentElement?.textContent).toMatch(
-      /unavailable/,
-    );
-    expect(screen.getByText(/The dependency graph/).parentElement?.textContent).toMatch(
-      /unavailable/,
-    );
     expect(screen.getByText(/Remediation proposals/).parentElement?.textContent).toMatch(
       /unavailable/,
     );
@@ -749,6 +751,115 @@ describe("one incident, with real backend data", () => {
       expect(
         screen.getByText(/rules-based diagnosis — the live pipeline does not use an llm/i),
       ).toBeTruthy();
+    });
+  });
+
+  describe("the incident's own metrics and its dependency topology", () => {
+    const metricsPanel = () => document.querySelector<HTMLElement>("[data-incident-metrics]");
+    const topologyPanel = () => document.querySelector<HTMLElement>("[data-incident-topology]");
+    const open = async () => {
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+    };
+
+    it("draws the incident's own series, one chart each, from Prometheus, and says nothing is estimated", async () => {
+      await open();
+      await waitFor(() => expect(metricsPanel()).toBeTruthy());
+      const panel = metricsPanel()!;
+      expect(panel.querySelectorAll("[data-metric-chart]")).toHaveLength(5);
+      for (const series of incidentMetrics.series) {
+        expect(panel.textContent, series.name).toContain(series.label);
+      }
+      expect(panel.textContent).toMatch(/Read from Prometheus/);
+      expect(panel.textContent).toMatch(/nothing is estimated/i);
+      expect(panel.textContent).not.toMatch(/Not available/);
+      expect(mocks.incidentMetrics).toHaveBeenCalledWith({ data: { incidentId: INCIDENT_ID } });
+    });
+
+    it("says which series Prometheus could not give, and keeps the ones it did", async () => {
+      mocks.incidentMetrics.mockResolvedValue(
+        ok({
+          ...incidentMetrics,
+          series: incidentMetrics.series.slice(0, 2),
+          unavailable: ["cpu_throttled_pct", "replicas_unavailable", "container_restarts"],
+        }),
+      );
+      await open();
+      await waitFor(() => expect(metricsPanel()).toBeTruthy());
+      const panel = metricsPanel()!;
+      expect(panel.querySelectorAll("[data-metric-chart]")).toHaveLength(2);
+      expect(panel.textContent).toMatch(/Not available: .*CPU throttled/);
+      expect(panel.textContent).toMatch(/Not available: .*Replicas unavailable/);
+      expect(panel.textContent).toMatch(/Not available: .*Container restarts/);
+    });
+
+    it("says Prometheus had nothing, rather than drawing an empty chart, when no series could be read", async () => {
+      mocks.incidentMetrics.mockResolvedValue(
+        ok({
+          ...incidentMetrics,
+          series: [],
+          unavailable: incidentMetrics.series.map((s) => s.name),
+        }),
+      );
+      await open();
+      await waitFor(() => expect(metricsPanel()).toBeTruthy());
+      expect(metricsPanel()!.querySelectorAll("[data-metric-chart]")).toHaveLength(0);
+      expect(metricsPanel()!.textContent).toMatch(/Prometheus had no data for this incident/);
+    });
+
+    it("says the metrics could not be loaded when only that call fails, and still shows the incident", async () => {
+      mocks.incidentMetrics.mockResolvedValue(fail("upstream", "the backend could not answer"));
+      await open();
+      expect(metricsPanel()).toBeNull();
+      expect(screen.getByText(/Metric time series/).closest("div")?.textContent).toMatch(
+        /unavailable.*could not be loaded/s,
+      );
+      expect(screen.getByText(detail.narrative.headline)).toBeTruthy();
+    });
+
+    it("draws the dependency topology from the incident's scope, with each service's health", async () => {
+      await open();
+      await waitFor(() => expect(topologyPanel()).toBeTruthy());
+      const panel = topologyPanel()!;
+      const graph = within(panel).getByRole("img", { name: "Service dependency topology" });
+      // The incident's service and the one the backend resolved as its upstream, each with its health.
+      expect(within(graph).getByText("payment: healthy")).toBeTruthy();
+      expect(within(graph).getByText("checkout: healthy")).toBeTruthy();
+      expect(panel.textContent).toMatch(/services the backend identified for this incident/);
+    });
+
+    it("shows a service the infrastructure view reports as critical as down", async () => {
+      mocks.infrastructure.mockResolvedValue(
+        ok({
+          ...infrastructure,
+          topology: {
+            ...infrastructure.topology!,
+            nodes: infrastructure.topology!.nodes.map((n) =>
+              n.id === "workload:payment" ? { ...n, status: "critical" as const } : n,
+            ),
+          },
+        }),
+      );
+      await open();
+      await waitFor(() => expect(topologyPanel()).toBeTruthy());
+      expect(within(topologyPanel()!).getByText("payment: down")).toBeTruthy();
+    });
+
+    it("still draws the topology, health unknown, when the infrastructure call fails", async () => {
+      mocks.infrastructure.mockResolvedValue(fail("upstream", "prometheus is down"));
+      await open();
+      await waitFor(() => expect(topologyPanel()).toBeTruthy());
+      expect(within(topologyPanel()!).getByText("payment: unknown")).toBeTruthy();
+      expect(within(topologyPanel()!).getByText("checkout: unknown")).toBeTruthy();
+    });
+
+    it("says the dependency graph is unavailable for an incident that has not been scoped", async () => {
+      mocks.incident.mockResolvedValue(ok({ ...detail, scope: null }));
+      await open();
+      expect(topologyPanel()).toBeNull();
+      expect(screen.getByText(/The dependency graph/).closest("div")?.textContent).toMatch(
+        /unavailable.*not been scoped yet/s,
+      );
     });
   });
 

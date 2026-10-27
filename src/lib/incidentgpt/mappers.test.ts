@@ -3,6 +3,7 @@ import detailJson from "./fixtures/incident-detail.json";
 import aiDetailJson from "./fixtures/incident-detail-ai.json";
 import fallbackDetailJson from "./fixtures/incident-detail-fallback.json";
 import eventsJson from "./fixtures/incident-events.json";
+import metricsMemoryJson from "./fixtures/incident-metrics-memory.json";
 import infrastructureJson from "./fixtures/infrastructure.json";
 import listJson from "./fixtures/incidents.json";
 import metricsJson from "./fixtures/metrics-resources.json";
@@ -14,6 +15,8 @@ import {
   toIncidentSummary,
   toActivity,
   toDashboard,
+  toIncidentTopology,
+  toMetricSeries,
   toPipeline,
   toTelemetry,
   toTimeline,
@@ -22,6 +25,7 @@ import {
   incidentDetailSchema,
   incidentEventListSchema,
   incidentListSchema,
+  incidentMetricsSchema,
   infrastructureSchema,
   resourceMetricsSchema,
   serviceStatusSchema,
@@ -263,8 +267,8 @@ describe("an incident in full", () => {
   it("leaves everything the backend does not provide as null, never as a made-up value", () => {
     expect(view.severity).toBeNull();
     expect(view.cluster).toBeNull();
+    // Not fetched here, so not claimed: the metrics and the topology's health arrive only with what was read.
     expect(view.metrics).toBeNull();
-    expect(view.topology).toBeNull();
     expect(view.remediations).toBeNull();
     // The recorded response predates the remediation-state field: nothing is invented for it.
     expect(view.remediationState).toBeNull();
@@ -543,6 +547,163 @@ describe("the dashboard", () => {
 
   it("does not claim a database state it was not told", () => {
     expect(toDashboard(list, null, null).database).toBeNull();
+  });
+});
+
+// The incident page's two panels that were empty: the incident's own numbers, and the services around it.
+// The metrics fixture is the backend's own code run against the live Prometheus (see the schema test); the
+// topology is built only from what the backend resolved for the incident and what the infrastructure view says.
+describe("an incident's own metrics", () => {
+  const metrics = incidentMetricsSchema.parse(metricsMemoryJson);
+  const NAMES = [
+    "memory_ratio",
+    "cpu_usage_ratio",
+    "cpu_throttled_pct",
+    "replicas_unavailable",
+    "container_restarts",
+  ];
+
+  it("maps each recorded series to a chart series, point for point, with nothing filled in", () => {
+    const series = toMetricSeries(metrics);
+    expect(series.map((s) => s.key)).toEqual(NAMES);
+    expect(series[0]).toMatchObject({
+      key: "memory_ratio",
+      label: "Memory, % of limit (highest pod)",
+      unit: "%",
+    });
+    // The restart series has fewer points than the others (Prometheus had no answer at some steps): it keeps
+    // exactly the points it has, and is not padded to match its neighbours.
+    for (const [index, s] of series.entries()) {
+      expect(s.points).toHaveLength(metrics.series[index]!.points.length);
+    }
+    expect(series[0]!.points[0]).toEqual({
+      t: metrics.series[0]!.points[0]!.t,
+      v: metrics.series[0]!.points[0]!.value,
+    });
+  });
+
+  it("puts the series, and what could not be read, on the incident", () => {
+    const view = toIncidentDetail(detail, events, { metrics });
+    expect(view.metrics?.map((s) => s.key)).toEqual(NAMES);
+    expect(view.metricsUnavailable).toEqual([]);
+
+    const partial = incidentMetricsSchema.parse({
+      ...metricsMemoryJson,
+      series: metricsMemoryJson.series.slice(0, 2),
+      unavailable: ["cpu_throttled_pct", "replicas_unavailable", "container_restarts"],
+    });
+    const some = toIncidentDetail(detail, events, { metrics: partial });
+    expect(some.metrics).toHaveLength(2);
+    expect(some.metricsUnavailable).toEqual([
+      "cpu_throttled_pct",
+      "replicas_unavailable",
+      "container_restarts",
+    ]);
+  });
+
+  it("is null when the metrics could not be loaded at all, and empty when Prometheus had nothing", () => {
+    expect(toIncidentDetail(detail, events).metrics).toBeNull();
+    expect(toIncidentDetail(detail, events, { metrics: null }).metrics).toBeNull();
+    const nothing = incidentMetricsSchema.parse({
+      ...metricsMemoryJson,
+      series: [],
+      unavailable: NAMES,
+    });
+    const view = toIncidentDetail(detail, events, { metrics: nothing });
+    expect(view.metrics).toEqual([]);
+    expect(view.metricsUnavailable).toEqual(NAMES);
+  });
+});
+
+describe("an incident's dependency topology", () => {
+  const scope = toIncidentDetail(detail, events).scope!;
+  const infra = infrastructureSchema.parse(infrastructureJson);
+  const withStatus = (name: string, status: "healthy" | "degraded" | "critical" | "unknown") =>
+    infrastructureSchema.parse({
+      ...infrastructureJson,
+      topology: {
+        ...infrastructureJson.topology,
+        nodes: infrastructureJson.topology.nodes.map((n) =>
+          n.id === `workload:${name}` ? { ...n, status } : n,
+        ),
+      },
+    });
+
+  it("draws the incident's service with the services the backend resolved around it", () => {
+    const topology = toIncidentTopology(scope, infra)!;
+    expect(topology.nodes.map((n) => n.id).sort()).toEqual(["checkout", "payment"]);
+    // The backend's upstream services call this one: the edge points from them to it.
+    expect(topology.edges).toEqual([{ from: "checkout", to: "payment" }]);
+    expect(topology.nodes.find((n) => n.id === "payment")).toMatchObject({
+      label: "payment",
+      kind: "service",
+      health: "healthy",
+    });
+  });
+
+  it("points downstream services the other way, and shows a service on both sides once", () => {
+    const wide = {
+      ...scope,
+      upstreamServices: ["checkout", "inventory"],
+      downstreamServices: ["inventory", "ledger"],
+    };
+    const topology = toIncidentTopology(wide, infra)!;
+    expect(topology.nodes.map((n) => n.id).sort()).toEqual([
+      "checkout",
+      "inventory",
+      "ledger",
+      "payment",
+    ]);
+    expect(topology.edges).toEqual(
+      expect.arrayContaining([
+        { from: "checkout", to: "payment" },
+        { from: "inventory", to: "payment" },
+        { from: "payment", to: "inventory" },
+        { from: "payment", to: "ledger" },
+      ]),
+    );
+    expect(topology.edges).toHaveLength(4);
+  });
+
+  it("takes each service's health from the infrastructure view, and says unknown where it does not", () => {
+    const worse = toIncidentTopology(scope, withStatus("payment", "critical"))!;
+    expect(worse.nodes.find((n) => n.id === "payment")!.health).toBe("down");
+    const degraded = toIncidentTopology(scope, withStatus("checkout", "degraded"))!;
+    expect(degraded.nodes.find((n) => n.id === "checkout")!.health).toBe("degraded");
+    // The backend resolved a service the infrastructure view does not list: unknown, not healthy.
+    const unlisted = toIncidentTopology({ ...scope, downstreamServices: ["ledger"] }, infra)!;
+    expect(unlisted.nodes.find((n) => n.id === "ledger")!.health).toBe("unknown");
+    // No infrastructure view at all: everything unknown, nothing assumed healthy.
+    const blind = toIncidentTopology(scope, null)!;
+    expect(blind.nodes.every((n) => n.health === "unknown")).toBe(true);
+  });
+
+  it("is one node when the incident has no neighbours, and null when it has no service to draw", () => {
+    const alone = toIncidentTopology(
+      { ...scope, upstreamServices: [], downstreamServices: [] },
+      infra,
+    )!;
+    expect(alone.nodes).toHaveLength(1);
+    expect(alone.edges).toEqual([]);
+    expect(toIncidentTopology(null, infra)).toBeNull();
+    expect(toIncidentTopology({ ...scope, deployment: null, pod: null }, infra)).toBeNull();
+  });
+
+  it("falls back to the pod's name when the backend resolved no deployment", () => {
+    const topology = toIncidentTopology({ ...scope, deployment: null }, infra)!;
+    expect(topology.nodes.some((n) => n.id === scope.pod)).toBe(true);
+  });
+
+  it("puts it on the incident, and leaves it null for an incident with no scope", () => {
+    expect(toIncidentDetail(detail, events, { infrastructure: infra }).topology?.edges).toEqual([
+      { from: "checkout", to: "payment" },
+    ]);
+    // Without the infrastructure view the services still come from the incident's scope; only their health is unknown.
+    const noInfra = toIncidentDetail(detail, events).topology!;
+    expect(noInfra.nodes.map((n) => n.id).sort()).toEqual(["checkout", "payment"]);
+    expect(noInfra.nodes.every((n) => n.health === "unknown")).toBe(true);
+    const unscoped = incidentDetailSchema.parse({ ...detailJson, scope: null });
+    expect(toIncidentDetail(unscoped, events, { infrastructure: infra }).topology).toBeNull();
   });
 });
 

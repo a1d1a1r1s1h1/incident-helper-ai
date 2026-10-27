@@ -43,9 +43,9 @@ How it fits together:
 - The backend's response schemas are authoritative: `docs/api/openapi.json` in the `incidentgpt` repo,
   mirrored in Zod by `schemas.ts` (update both together). `contracts.ts` holds the UI view models and
   `mappers.ts` translates one to the other.
-- The backend does not provide severity, a "resolved" status, metrics, topology, cluster/node/service
-  health, MTTR or remediation proposals. In live data those are `null` and the UI says "unavailable";
-  never estimate or invent them. Incidents are `active` or `past` (and `agedOut`): nothing in the
+- The backend does not provide severity, a "resolved" status, MTTR or remediation proposals. In live data those
+  are `null` and the UI says "unavailable"; never estimate or invent them. (An incident's own metrics and its
+  dependency topology ARE served now: see "An incident's metrics and topology" below.) Incidents are `active` or `past` (and `agedOut`): nothing in the
   pipeline verifies a fix, so a past incident is never shown as resolved.
 
 Fixture mode (one policy, one switch):
@@ -109,8 +109,18 @@ The hosted Lovable app cannot reach `localhost`. Two ways to run it:
   counts, the workloads of one namespace and where they run, and per-node CPU, memory and network. These feed
   the dashboard and `/infrastructure` through `toTelemetry`. A part Prometheus could not read is `null` and its
   panel says "unavailable"; the system status comes only from node and workload readiness ("nodes & workloads")
-  and is "unknown" without it. There is no per-service health, severity, remediation or metric time series for
-  one incident. Do not add estimates.
+  and is "unknown" without it. There is no per-service health beyond the workload statuses the infrastructure
+  endpoint gives, no severity and no remediation proposals. Do not add estimates.
+- **An incident's metrics and topology.** The incident page's Metrics panel is the incident's own numbers from
+  `GET /api/v1/incidents/{id}/metrics` (memory, CPU, CPU throttling, replicas unavailable, container restarts,
+  read from Prometheus by the backend over the incident's evidence window; `getIncidentMetricsFn`, mapped by
+  `toMetricSeries`). One chart per series, because the series differ in unit and a shared axis would pad a short
+  series with zeros; a series Prometheus could not give is absent and listed as "Not available", never drawn as
+  a zero. The Dependency topology panel is built by `toIncidentTopology` from the services the backend identified
+  for the incident (its upstream services call it; it calls its downstream ones), with each service's health from
+  the infrastructure view and "unknown" where that view did not say. If either call fails the incident still
+  shows and says what could not be loaded. The two `incident-metrics-*.json` fixtures are real: the backend's own
+  code run against the live Prometheus for two real incidents.
 - Demo data (`src/lib/incidentgpt/demo-telemetry.ts` via `fixtures.ts`) appears only in the one fixture mode
   described above, under the layout's persistent "DEMO DATA" banner. There is no `?demo=1` switch; a guard test
   fails if one comes back.
