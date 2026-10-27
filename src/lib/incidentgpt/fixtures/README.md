@@ -19,6 +19,11 @@ incident memory recalls (seven past occurrences; none). They carry the wire shap
 real AI-mode run is recorded, and should be replaced by those recordings then. A test pins them against the
 schemas, so a contract change shows up the same way.
 
+`incident-metrics-memory.json` and `incident-metrics-failed-deployment.json` ARE recordings, of
+`GET /api/v1/incidents/{id}/metrics`: the backend's own code (`api/v1/incident_metrics.py`) run against this
+cluster's live Prometheus on 2026-10-27 for two real incidents, a memory-exhaustion fault (memory reaches about
+89.5% of its limit) and a failed rollout (replicas unavailable goes from 0 to 1). Nothing in them is hand-written.
+
 The six recordings are used by the **tests only**: the Zod schemas, the mapper (`mappers.ts`) and the pages are checked
 against real data, not hand-written guesses, so a contract change in the backend shows up here. They are
 never imported by app code, so they do not ship to the browser (`scripts/check-bundle.mjs` checks).
