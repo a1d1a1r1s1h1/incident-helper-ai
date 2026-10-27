@@ -33,6 +33,7 @@ import type {
   RemediationStageView,
   TimelineEvent,
 } from "./contracts";
+import { diagnosisViewOf, seenBeforeViewOf } from "./diagnosis";
 import { formatValue, humanize } from "./format";
 import { buildPipelineGraph, graphSourceOf } from "./pipeline-graph";
 import { shadowViewOf } from "./shadow";
@@ -57,6 +58,14 @@ function namespaceFromFingerprint(fingerprint: string): string | null {
 
 export function toIncidentSummary(api: ApiIncidentSummary): IncidentSummary {
   const family = api.failure_family ? humanize(api.failure_family) : "Unclassified incident";
+  // `top_category` and `abstained` are the RULES' conclusion either way. The diagnosis (ADR-010) is the AI's
+  // when it decided. A backend that predates it says nothing about the diagnosis, and what it meant was the
+  // rules': derived here from the rules' own fields, so an old backend reads exactly as it always did.
+  const reported = api.diagnosis_state != null;
+  const diagnosisState =
+    api.diagnosis_state ??
+    (api.abstained ? "abstained" : api.top_category ? "diagnosed" : "pending");
+  const diagnosisCategory = reported ? (api.diagnosis_category ?? null) : api.top_category;
   return {
     id: api.incident_id,
     title: api.workload ? `${family} — ${api.workload}` : family,
@@ -70,7 +79,10 @@ export function toIncidentSummary(api: ApiIncidentSummary): IncidentSummary {
     failureFamily: api.failure_family,
     stage: api.pipeline_stage,
     abstained: api.abstained,
-    rootCauseSummary: api.top_category ? humanize(api.top_category) : null,
+    rootCauseSummary: diagnosisCategory ? humanize(diagnosisCategory) : null,
+    diagnosisState,
+    diagnosisSource: api.diagnosis_source ?? "rules",
+    diagnosisLabel: api.diagnosis_label ?? "rules",
     topScore: api.top_score,
     signalCount: api.signal_count,
   };
@@ -186,6 +198,30 @@ function describeEvent(eventType: string, payload: unknown): { title: string; de
         detail: error ? error.slice(0, 160) : undefined,
       };
     }
+    // The AI's diagnosis (ADR-010): the stored record, appended when the worker decided.
+    case "diagnosed": {
+      const status = asString(body?.status);
+      const category = asString(body?.category);
+      const proposed = asString(body?.proposed_cause);
+      const who = [asString(body?.provider), asString(body?.model)].filter(Boolean).join(":");
+      const named =
+        status === "abstained"
+          ? "abstained"
+          : status === "proposed" && proposed
+            ? `proposed ${humanize(proposed)}`
+            : category
+              ? humanize(category)
+              : "no cause named";
+      return { title: "AI diagnosis", detail: [named, who].filter(Boolean).join(" · ") };
+    }
+    // The AI did not decide, and the rules' conclusion stands (the record says why).
+    case "diagnosis_fallback": {
+      const reason = asString(body?.fallback_reason);
+      return {
+        title: "Rules diagnosis (AI did not decide)",
+        detail: reason ? humanize(reason) : undefined,
+      };
+    }
     default:
       return { title: humanize(eventType) };
   }
@@ -281,13 +317,6 @@ function toRemediationState(
   }));
 }
 
-/** The LLM diagnosis. The live pipeline is rules-only, so this is normally null. */
-function toAiExplanation(diagnosis: ApiIncidentDetail["diagnosis"]): string | null {
-  if (diagnosis === null) return null;
-  const text = asString(diagnosis.explanation) ?? asString(diagnosis.summary);
-  return text ?? "The backend supplied an AI diagnosis that this view cannot display yet.";
-}
-
 /**
  * One incident in full. `events` is the timeline, fetched separately: pass `null`
  * if it could not be loaded, and the rest of the incident still shows.
@@ -298,6 +327,7 @@ export function toIncidentDetail(
 ): IncidentDetail {
   const summary = toIncidentSummary(api.summary);
   const scope = toScope(api);
+  const diagnosis = diagnosisViewOf(api.effective_diagnosis);
   return {
     ...summary,
     namespace: scope?.namespace ?? summary.namespace,
@@ -316,7 +346,11 @@ export function toIncidentDetail(
       : null,
     metrics: null, // the backend does not serve metrics
     topology: null, // the backend does not serve a topology graph
-    aiExplanation: toAiExplanation(api.diagnosis),
+    // The AI's own rationale, and only when the AI made the diagnosis: a fallback's is the rules', and a
+    // shadow run's opinion is shown as shadow. The raw stored record (`api.diagnosis`) is not display text.
+    aiExplanation: diagnosis?.source === "ai" ? diagnosis.explanation : null,
+    diagnosis,
+    seenBefore: seenBeforeViewOf(api.seen_before),
     remediations: null, // the backend provides no proposal cards (no command, no blast radius)
     remediationState: toRemediationState(api.remediation),
     shadow: shadowViewOf(api.shadow, api.correlation?.top_category ?? null),

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import detail from "./fixtures/incident-detail.json";
+import aiDetail from "./fixtures/incident-detail-ai.json";
+import fallbackDetail from "./fixtures/incident-detail-fallback.json";
 import events from "./fixtures/incident-events.json";
 import infrastructure from "./fixtures/infrastructure.json";
 import incidents from "./fixtures/incidents.json";
@@ -82,6 +84,72 @@ describe("the schemas refuse a response that is not the contract", () => {
       snapshot: null,
     };
     expect(incidentDetailSchema.safeParse(bare).success).toBe(true);
+  });
+});
+
+// The AI-mode fixtures are the backend's own response builder run over an AI-diagnosed and a fallback
+// incident (see fixtures/README.md): the diagnosis and the incident memory as the wire carries them.
+describe("the schemas accept the diagnosis and the incident memory (ADR-010, ADR-011)", () => {
+  it("parses an older backend without the new fields", () => {
+    const parsed = incidentDetailSchema.parse(detail);
+    expect(parsed.effective_diagnosis).toBeUndefined();
+    expect(parsed.seen_before).toBeUndefined();
+    const items = incidentListSchema.parse(incidents).items;
+    expect(items.every((item) => item.diagnosis_state === undefined)).toBe(true);
+    expect(items.every((item) => item.diagnosis_label === undefined)).toBe(true);
+  });
+
+  it("parses an AI diagnosis with its model, its rationale and the past cases it was shown", () => {
+    const parsed = incidentDetailSchema.parse(aiDetail);
+    expect(parsed.summary).toMatchObject({
+      diagnosis_state: "diagnosed",
+      diagnosis_category: "memory_exhaustion",
+      diagnosis_source: "ai",
+      diagnosis_label: "AI diagnosis",
+    });
+    expect(parsed.effective_diagnosis).toMatchObject({
+      state: "diagnosed",
+      source: "ai",
+      label: "AI diagnosis",
+      category: "memory_exhaustion",
+      model: "lovable-gateway:google/gemini-3.8-flash",
+      confidence: 0.85,
+      grounded: true,
+      fallback_reason: null,
+    });
+    expect(parsed.effective_diagnosis?.explanation).toMatch(/OOM kills/);
+    expect(parsed.effective_diagnosis?.similar_cases).toHaveLength(1);
+  });
+
+  it("parses a rules fallback with its reason and no explanation of the rules' own", () => {
+    const parsed = incidentDetailSchema.parse(fallbackDetail);
+    expect(parsed.effective_diagnosis).toMatchObject({
+      state: "diagnosed",
+      source: "rules",
+      label: "rules (AI unavailable)",
+      fallback_reason: "timeout",
+      explanation: null,
+      model: null,
+    });
+  });
+
+  it("parses what the incident memory recalls, and an empty history as an empty history", () => {
+    const seen = incidentDetailSchema.parse(aiDetail).seen_before!;
+    expect(seen).toMatchObject({ occurrences: 7, attempts: 7, average_seconds_to_resolve: 180 });
+    expect(seen.actions).toEqual([{ action: "restart_pod", verified: 7, not_verified: 0 }]);
+    expect(seen.recent_cases).toHaveLength(3);
+    expect(seen.recent_cases[0]).toMatchObject({ outcome: "verified", action: "restart_pod" });
+    const none = incidentDetailSchema.parse(fallbackDetail).seen_before!;
+    expect(none).toMatchObject({ occurrences: 0, attempts: 0, unavailable: null });
+  });
+
+  it("refuses a diagnosis state or source the contract does not define", () => {
+    const state = structuredClone(aiDetail) as { effective_diagnosis: Record<string, unknown> };
+    state.effective_diagnosis.state = "decided";
+    expect(incidentDetailSchema.safeParse(state).success).toBe(false);
+    const source = structuredClone(aiDetail) as { summary: Record<string, unknown> };
+    source.summary.diagnosis_source = "hybrid";
+    expect(incidentDetailSchema.safeParse(source).success).toBe(false);
   });
 });
 

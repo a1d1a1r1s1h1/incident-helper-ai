@@ -12,7 +12,14 @@ recorded 2026-10-15), saved byte-for-byte, so they are deliberately not reformat
 | `infrastructure.json`    | `GET /api/v1/infrastructure`               |
 | `metrics-resources.json` | `GET /api/v1/metrics/resources?minutes=10` |
 
-They are used by the **tests only**: the Zod schemas, the mapper (`mappers.ts`) and the pages are checked
+Two more files are **not recordings**: `incident-detail-ai.json` and `incident-detail-fallback.json` are the
+backend's own response builder (`api/v1/views.detail_from_record`, with `INCIDENTGPT_DIAGNOSIS_MODE=ai`) run over
+a synthetic incident, one the AI diagnosed and one where the AI timed out and the rules answered, with what the
+incident memory recalls (seven past occurrences; none). They carry the wire shape of ADR-010 and ADR-011 until a
+real AI-mode run is recorded, and should be replaced by those recordings then. A test pins them against the
+schemas, so a contract change shows up the same way.
+
+The six recordings are used by the **tests only**: the Zod schemas, the mapper (`mappers.ts`) and the pages are checked
 against real data, not hand-written guesses, so a contract change in the backend shows up here. They are
 never imported by app code, so they do not ship to the browser (`scripts/check-bundle.mjs` checks).
 
