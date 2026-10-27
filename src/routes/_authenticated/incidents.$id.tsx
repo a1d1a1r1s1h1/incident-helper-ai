@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { useIncidentView } from "@/lib/incidentgpt/source";
+import { diagnosisNote } from "@/lib/incidentgpt/diagnosis";
 import { formatUtc } from "@/lib/incidentgpt/format";
 import {
   DemoBadge,
@@ -20,6 +21,7 @@ import {
   Timeline,
   TopologyMap,
 } from "@/components/monitoring/investigation";
+import { AiDiagnosis, DiagnosisPill, SeenBeforePanel } from "@/components/monitoring/diagnosis";
 import { PipelineGraphView } from "@/components/monitoring/pipeline-graph";
 import { RemediationState } from "@/components/monitoring/remediation-state";
 import { ShadowReasoning } from "@/components/monitoring/shadow-reasoning";
@@ -72,6 +74,13 @@ function Investigation() {
                     <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
                       {d.stage}
                     </span>
+                    {d.diagnosis && (
+                      <DiagnosisPill
+                        data-diagnosis-label
+                        label={d.diagnosis.label}
+                        source={d.diagnosis.source}
+                      />
+                    )}
                     <span className="font-mono text-xs text-muted-foreground">{d.id}</span>
                     {demo && <DemoBadge />}
                   </div>
@@ -102,7 +111,7 @@ function Investigation() {
                   Where this incident got to in the backend's pipeline. Each stage shows only what
                   the backend recorded for it; stages the read-only API does not expose are marked
                   unavailable, never estimated.
-                  {d.shadow
+                  {d.graph.nodes.some((node) => node.shadow)
                     ? " Dashed cards are shadow: an LLM run beside the pipeline, not part of the diagnosis."
                     : ""}
                 </p>
@@ -119,7 +128,7 @@ function Investigation() {
                           <p className="text-muted-foreground">{d.narrative.nextStep}</p>
                         )}
                         <p className="text-xs text-muted-foreground">
-                          Rules-based diagnosis — the live pipeline does not use an LLM.
+                          {diagnosisNote(d.diagnosis)}
                         </p>
                         {d.narrative.findings.length > 0 && (
                           <ul aria-label="Findings" className="list-disc space-y-1 pl-5">
@@ -179,15 +188,18 @@ function Investigation() {
                     </div>
                   </Panel>
                   <Panel title="AI explanation">
-                    {d.aiExplanation ? (
+                    {d.diagnosis?.source === "ai" ? (
+                      <AiDiagnosis diagnosis={d.diagnosis} />
+                    ) : d.aiExplanation ? (
                       <p className="text-sm leading-relaxed">{d.aiExplanation}</p>
                     ) : d.shadow ? (
                       <ShadowReasoning shadow={d.shadow} />
                     ) : (
                       <p className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Sparkles className="size-4" />
-                        No AI explanation supplied by the backend for this incident. The live
-                        pipeline is rules-based.
+                        {d.diagnosis?.fallbackReason
+                          ? `The AI did not decide this incident (${d.diagnosis.label}), and there is no AI run to show.`
+                          : "No AI explanation supplied by the backend for this incident. The live pipeline is rules-based."}
                       </p>
                     )}
                   </Panel>
@@ -228,6 +240,7 @@ function Investigation() {
                   </Panel>
                 </div>
                 <div className="space-y-4">
+                  {d.seenBefore && <SeenBeforePanel seen={d.seenBefore} />}
                   {d.scope && (
                     <Panel title="Scope">
                       <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
