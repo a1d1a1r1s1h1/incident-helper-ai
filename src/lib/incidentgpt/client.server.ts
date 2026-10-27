@@ -24,12 +24,14 @@ import {
   type IncidentDetail,
   type IncidentEventList,
   type IncidentList,
+  type IncidentMetrics,
   type Infrastructure,
   type ResourceMetrics,
   type ServiceStatus,
   incidentDetailSchema,
   incidentEventListSchema,
   incidentListSchema,
+  incidentMetricsSchema,
   infrastructureSchema,
   resourceMetricsSchema,
   serviceStatusSchema,
@@ -259,6 +261,20 @@ export function createIncidentGptClient(
         resolveLive(env),
         `/api/v1/incidents/${incidentId}`,
         incidentDetailSchema,
+        opts.actor,
+      );
+    },
+
+    /** One incident's own numbers (Prometheus, via the backend). Takes no query: nothing to smuggle. */
+    async getIncidentMetrics(
+      incidentId: string,
+      opts: { actor?: string } = {},
+    ): Promise<IncidentMetrics> {
+      requireUuid(incidentId);
+      return live(
+        resolveLive(env),
+        `/api/v1/incidents/${incidentId}/metrics`,
+        incidentMetricsSchema,
         opts.actor,
       );
     },

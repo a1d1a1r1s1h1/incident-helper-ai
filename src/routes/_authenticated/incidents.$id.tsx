@@ -12,7 +12,7 @@ import {
   Unavailable,
   relTime,
 } from "@/components/monitoring/primitives";
-import { TimeSeriesChart } from "@/components/monitoring/charts";
+import { IncidentMetrics } from "@/components/monitoring/incident-metrics";
 import {
   EvidenceList,
   HypothesisCard,
@@ -217,24 +217,34 @@ function Investigation() {
                   </Panel>
                   <Panel title="Metrics" demo={demo}>
                     {d.metrics ? (
-                      <TimeSeriesChart series={d.metrics} />
+                      <IncidentMetrics
+                        series={d.metrics}
+                        unavailable={d.metricsUnavailable}
+                        fromPrometheus={!demo}
+                      />
                     ) : (
-                      <Unavailable what="Metric time series" />
+                      <Unavailable
+                        what="Metric time series"
+                        note="They could not be loaded for this incident; the rest of the incident is shown."
+                      />
                     )}
                   </Panel>
                   <Panel title="Dependency topology" demo={demo}>
                     {d.topology ? (
-                      <TopologyMap graph={d.topology} />
+                      <div data-incident-topology className="space-y-2">
+                        <TopologyMap graph={d.topology} />
+                        {!demo && (
+                          <p className="text-xs text-muted-foreground">
+                            Built from the services the backend identified for this incident: its
+                            upstream services call it, and it calls its downstream services. Health
+                            is the infrastructure view's, and unknown where that view did not say.
+                          </p>
+                        )}
+                      </div>
                     ) : (
                       <Unavailable
                         what="The dependency graph"
-                        note={
-                          d.scope &&
-                          (d.scope.upstreamServices.length > 0 ||
-                            d.scope.downstreamServices.length > 0)
-                            ? "See the scope panel for the upstream and downstream services the backend identified."
-                            : undefined
-                        }
+                        note="The incident has not been scoped yet, so there are no services to draw."
                       />
                     )}
                   </Panel>

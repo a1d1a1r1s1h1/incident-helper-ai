@@ -3,6 +3,8 @@ import detail from "./fixtures/incident-detail.json";
 import aiDetail from "./fixtures/incident-detail-ai.json";
 import fallbackDetail from "./fixtures/incident-detail-fallback.json";
 import events from "./fixtures/incident-events.json";
+import metricsFailedDeployment from "./fixtures/incident-metrics-failed-deployment.json";
+import metricsMemory from "./fixtures/incident-metrics-memory.json";
 import infrastructure from "./fixtures/infrastructure.json";
 import incidents from "./fixtures/incidents.json";
 import metrics from "./fixtures/metrics-resources.json";
@@ -11,6 +13,7 @@ import {
   incidentDetailSchema,
   incidentEventListSchema,
   incidentListSchema,
+  incidentMetricsSchema,
   infrastructureSchema,
   resourceMetricsSchema,
   serviceStatusSchema,
@@ -150,6 +153,61 @@ describe("the schemas accept the diagnosis and the incident memory (ADR-010, ADR
     const source = structuredClone(aiDetail) as { summary: Record<string, unknown> };
     source.summary.diagnosis_source = "hybrid";
     expect(incidentDetailSchema.safeParse(source).success).toBe(false);
+  });
+});
+
+// The two incident-metrics fixtures are the backend's own code run against the live cluster's Prometheus for
+// two real incidents (a memory-exhaustion fault and a failed rollout), recorded 2026-10-27. Nothing in them is
+// hand-written.
+describe("the schema for an incident's own metrics", () => {
+  const NAMES = [
+    "memory_ratio",
+    "cpu_usage_ratio",
+    "cpu_throttled_pct",
+    "replicas_unavailable",
+    "container_restarts",
+  ];
+
+  it("parses a recorded response with all five series, in order", () => {
+    const parsed = incidentMetricsSchema.parse(metricsMemory);
+    expect(parsed.series.map((s) => s.name)).toEqual(NAMES);
+    expect(parsed.unavailable).toEqual([]);
+    expect(parsed.step_seconds).toBeGreaterThan(0);
+    // The memory incident really did reach about 89.5% of its limit.
+    const memory = parsed.series[0]!.points.map((p) => p.value);
+    expect(Math.max(...memory)).toBeCloseTo(89.5, 1);
+  });
+
+  it("shows the failed rollout: replicas unavailable reaches one", () => {
+    const parsed = incidentMetricsSchema.parse(metricsFailedDeployment);
+    const unavailable = parsed.series.find((s) => s.name === "replicas_unavailable")!;
+    expect(Math.max(...unavailable.points.map((p) => p.value))).toBe(1);
+  });
+
+  it("accepts a response where nothing could be read, naming each series", () => {
+    const empty = { ...structuredClone(metricsMemory), series: [], unavailable: NAMES };
+    const parsed = incidentMetricsSchema.parse(empty);
+    expect(parsed.series).toEqual([]);
+    expect(parsed.unavailable).toEqual(NAMES);
+  });
+
+  it("refuses a unit it does not know, a non-numeric value and a missing series list", () => {
+    const unit = structuredClone(metricsMemory) as { series: Record<string, unknown>[] };
+    unit.series[0]!.unit = "furlongs";
+    expect(incidentMetricsSchema.safeParse(unit).success).toBe(false);
+    const value = structuredClone(metricsMemory) as {
+      series: { points: Record<string, unknown>[] }[];
+    };
+    value.series[0]!.points[0]!.value = "high";
+    expect(incidentMetricsSchema.safeParse(value).success).toBe(false);
+    const missing = structuredClone(metricsMemory) as Record<string, unknown>;
+    delete missing.series;
+    expect(incidentMetricsSchema.safeParse(missing).success).toBe(false);
+  });
+
+  it("tolerates a field the backend adds later", () => {
+    const grown = { ...structuredClone(metricsMemory), added_later: true };
+    expect(incidentMetricsSchema.safeParse(grown).success).toBe(true);
   });
 });
 

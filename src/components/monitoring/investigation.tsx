@@ -105,6 +105,7 @@ export function TopologyMap({ graph }: { graph: TopologyGraph }) {
       ))}
       {graph.nodes.map((n) => (
         <g key={n.id} transform={`translate(${P(n.id).x - 62},${P(n.id).y - 15})`}>
+          <title>{`${n.label}: ${n.health}`}</title>
           <rect width={124} height={30} rx={6} fill="var(--card)" stroke={nodeStroke[n.health]} strokeWidth={1.5} />
           <circle cx={12} cy={15} r={3.5} fill={nodeStroke[n.health]} />
           <text x={22} y={19} fontSize={11} fill="var(--foreground)" fontFamily="var(--app-font-mono)">{n.label.slice(0, 16)}</text>

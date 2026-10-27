@@ -52,6 +52,9 @@ export const listIncidents = (options: Omit<ListOptions, "actor">, actor: string
 export const getIncident = (incidentId: string, actor: string) =>
   respond((client) => client.getIncident(incidentId, { actor }));
 
+export const getIncidentMetrics = (incidentId: string, actor: string) =>
+  respond((client) => client.getIncidentMetrics(incidentId, { actor }));
+
 export const listIncidentEvents = (
   incidentId: string,
   options: Omit<EventOptions, "actor">,

@@ -304,9 +304,13 @@ export interface IncidentDetail extends IncidentSummary {
   abstainThreshold: number | null;
   narrative: IncidentNarrative | null;
   snapshot: { id: string; hash: string | null } | null;
-  /** Not provided by the backend: `null` in live data. */
+  /** The incident's own numbers, read from Prometheus by the backend, one series each. `null` when they
+   * could not be loaded at all (an older backend, or the call failed); `[]` when Prometheus had nothing. */
   metrics: MetricSeries[] | null;
-  /** Not provided by the backend: `null` in live data. */
+  /** Names of the series the backend could not read (never drawn as a zero). Empty when none is missing. */
+  metricsUnavailable: string[];
+  /** The incident's service and the services the backend resolved around it, with health from the
+   * infrastructure view ("unknown" where it did not say). `null` when the incident has no service yet. */
   topology: TopologyGraph | null;
   /** The AI's own rationale, when the AI made the diagnosis; `null` otherwise (never a shadow run's). */
   aiExplanation?: string | null;

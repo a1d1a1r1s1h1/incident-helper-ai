@@ -45,6 +45,8 @@ vi.mock("@/lib/incidentgpt/incidents.functions", async () => {
       server.listIncidents(data, actor),
     getIncidentFn: ({ data }: { data: { incidentId: string } }) =>
       server.getIncident(data.incidentId, actor),
+    getIncidentMetricsFn: ({ data }: { data: { incidentId: string } }) =>
+      server.getIncidentMetrics(data.incidentId, actor),
     listIncidentEventsFn: ({ data }: { data: { incidentId: string; after: number } }) =>
       server.listIncidentEvents(data.incidentId, { after: data.after }, actor),
     getInfrastructureFn: () => server.getInfrastructure(actor),
