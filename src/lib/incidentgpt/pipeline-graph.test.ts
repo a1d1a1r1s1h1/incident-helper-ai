@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import detailJson from "./fixtures/incident-detail.json";
 import shadowDetailJson from "./fixtures/incident-detail-shadow.json";
+import aiDetailJson from "./fixtures/incident-detail-ai.json";
+import fallbackDetailJson from "./fixtures/incident-detail-fallback.json";
 import eventsJson from "./fixtures/incident-events.json";
 import type { GraphNode, PipelineGraph } from "./contracts";
 import { toIncidentDetail } from "./mappers";
@@ -560,6 +562,122 @@ describe("a real shadow run, recorded from the deployed backend", () => {
     expect(toIncidentDetail(real, events).shadow?.agreesWithRules).toBe(true);
     expect(node(g, "diagnosis").lines).toContain("rules only - no LLM involved");
     expect(g.nodes.filter((n) => n.current).map((n) => n.id)).not.toContain("llm_reasoning");
+  });
+});
+
+// The AI's diagnosis (ADR-010). The expected lines are Core's own (pipeline._diagnosis_node, pinned in the
+// backend's test_ai_mode_display.py), with one difference: this UI shows a category humanized, as everywhere.
+describe("the diagnosis when the AI makes it", () => {
+  const MODEL = "lovable-gateway:google/gemini-3.8-flash";
+  const aiDetail = incidentDetailSchema.parse(aiDetailJson);
+  const aiSource = graphSourceOf(aiDetail);
+  const fallbackSource = graphSourceOf(incidentDetailSchema.parse(fallbackDetailJson));
+  const view = (change: Partial<NonNullable<GraphSource["diagnosis"]>>) => ({
+    ...aiSource.diagnosis!,
+    ...change,
+  });
+  const diagnosisOf = (diagnosis: GraphSource["diagnosis"], base = aiSource) =>
+    node(buildPipelineGraph({ ...base, diagnosis }), "diagnosis");
+
+  it("diagnosis node lines match core exactly (AI diagnosed, abstained, proposed, pending, fallback)", () => {
+    expect(node(buildPipelineGraph(aiSource), "diagnosis")).toMatchObject({
+      status: "complete",
+      lines: ["Memory exhaustion", "confidence 0.85", `AI diagnosis - ${MODEL}`],
+    });
+    expect(
+      diagnosisOf(view({ state: "abstained", category: null, label: "AI abstained" })),
+    ).toMatchObject({ status: "abstained", lines: ["AI abstained", MODEL] });
+    expect(
+      diagnosisOf(
+        view({
+          state: "proposed",
+          category: null,
+          proposedCause: "dns_failure",
+          label: "AI proposes",
+        }),
+      ),
+    ).toMatchObject({
+      status: "complete",
+      lines: ["proposed: dns_failure", "not in the remediation catalog", "AI proposes"],
+    });
+    expect(
+      diagnosisOf(view({ state: "pending", category: null, label: "the AI is reasoning" })),
+    ).toMatchObject({ status: "pending", lines: ["the AI is reasoning"] });
+    expect(
+      diagnosisOf(view({ state: "pending", category: null, label: "gathering evidence" })),
+    ).toMatchObject({ status: "pending", lines: ["gathering evidence"] });
+    expect(node(buildPipelineGraph(fallbackSource), "diagnosis")).toMatchObject({
+      status: "complete",
+      lines: ["Memory exhaustion", "score 0.7600", "rules (AI unavailable)"],
+    });
+    expect(
+      diagnosisOf(
+        { ...fallbackSource.diagnosis!, label: "rules (AI answer ungrounded)" },
+        fallbackSource,
+      ).lines.at(-1),
+    ).toBe("rules (AI answer ungrounded)");
+  });
+
+  it("keeps the rules-only wording when the rules made the diagnosis and nothing else is said", () => {
+    expect(
+      diagnosisOf({ ...fallbackSource.diagnosis!, label: "rules" }, fallbackSource).lines,
+    ).toEqual(["Memory exhaustion", "score 0.7600", "rules only - no LLM involved"]);
+    expect(
+      diagnosisOf(
+        {
+          ...fallbackSource.diagnosis!,
+          state: "abstained",
+          category: null,
+          label: "rules",
+        },
+        fallbackSource,
+      ),
+    ).toMatchObject({
+      status: "abstained",
+      lines: ["abstained - evidence below threshold", "top score 0.7600"],
+    });
+  });
+
+  it("an AI abstention is its own outcome, never the rules' top category", () => {
+    const abstained = diagnosisOf(
+      view({ state: "abstained", category: null, label: "AI abstained" }),
+    );
+    expect(abstained.status).toBe("abstained");
+    expect(abstained.lines.join(" ")).not.toMatch(/memory exhaustion/i);
+  });
+
+  it("LLM wire is live when the diagnosis is the AI's", () => {
+    const g = buildPipelineGraph(aiSource);
+    for (const id of ["rag", "llm_reasoning"]) {
+      expect(node(g, id).shadow, id).toBeUndefined();
+      expect(node(g, id).lines.at(-1), id).toBe("feeds the diagnosis");
+    }
+    expect(wireIsLive(node(g, "llm_reasoning"), node(g, "diagnosis"))).toBe(true);
+    // The wire is live for an AI abstention too: the AI ran, and its answer is the diagnosis.
+    const abstained = buildPipelineGraph({
+      ...aiSource,
+      diagnosis: view({ state: "abstained", category: null, label: "AI abstained" }),
+    });
+    expect(wireIsLive(node(abstained, "llm_reasoning"), node(abstained, "diagnosis"))).toBe(true);
+  });
+
+  it("LLM wire stays dark in shadow mode, after a fallback and while the AI is still reasoning", () => {
+    const rulesOnly = buildPipelineGraph({ ...source, shadow: aiSource.shadow });
+    const fellBack = buildPipelineGraph(fallbackSource);
+    const reasoning = buildPipelineGraph({
+      ...aiSource,
+      diagnosis: view({ state: "pending", category: null, label: "the AI is reasoning" }),
+    });
+    for (const g of [rulesOnly, fellBack, reasoning]) {
+      expect(node(g, "llm_reasoning").shadow).toBe(true);
+      expect(node(g, "llm_reasoning").lines.at(-1)).toBe("shadow - not the diagnosis");
+      expect(wireIsLive(node(g, "llm_reasoning"), node(g, "diagnosis"))).toBe(false);
+    }
+  });
+
+  it("builds the same graph from an older backend that sends no effective diagnosis", () => {
+    expect(source.diagnosis).toBeNull();
+    expect(node(graph, "diagnosis").lines).toContain("rules only - no LLM involved");
   });
 });
 

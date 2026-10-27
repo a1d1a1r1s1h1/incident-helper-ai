@@ -7,9 +7,12 @@
  *
  * - A node says only what a real field of the incident says. No count, score or timing is
  *   made up, and a stage that cannot be seen is "unavailable", not "pending".
- * - Retrieval (RAG) and the LLM are built but not wired into the live pipeline: unavailable, unless
- *   the backend ran them in shadow mode beside it. Then they show that run, labelled shadow, and
- *   the wire out of the LLM into the diagnosis stays dark: the diagnosis is the rules'.
+ * - Retrieval (RAG) and the LLM are unavailable unless the backend ran them. Run beside the pipeline
+ *   (shadow) they show that run, labelled shadow, and the wire out of the LLM into the diagnosis
+ *   stays dark: the diagnosis is the rules'. When the AI made the diagnosis (ADR-010) the same run is
+ *   in the pipeline: the two cards drop the shadow label, say they feed the diagnosis, and the wire
+ *   lights. A fallback to the rules, or an AI still reasoning, keeps them shadow. The diagnosis node
+ *   follows the backend's own lines (pipeline._diagnosis_node), with categories humanized.
  * - The five remediation stages (plan, policy check, approval, execution, verification) show what
  *   the backend console computed and recorded, read-only: pending until a person and the cluster
  *   actually acted. A backend that does not report them leaves them unavailable instead.
@@ -17,7 +20,15 @@
  *
  * Pure and browser-safe: no I/O, no secrets.
  */
-import type { GraphGroup, GraphNode, GraphStatus, PipelineGraph, ShadowView } from "./contracts";
+import type {
+  DiagnosisView,
+  GraphGroup,
+  GraphNode,
+  GraphStatus,
+  PipelineGraph,
+  ShadowView,
+} from "./contracts";
+import { diagnosisViewOf } from "./diagnosis";
 import { humanize } from "./format";
 import type { IncidentDetail as ApiIncidentDetail } from "./schemas";
 import { shadowViewOf } from "./shadow";
@@ -68,6 +79,11 @@ export interface GraphSource {
    * shows as retrieval and the LLM not enabled.
    */
   shadow?: ShadowView | null;
+  /**
+   * What the diagnosis is and who made it (ADR-010). Omitted or null = the backend did not say (an
+   * older one): the diagnosis node is then the rules' own, derived from the correlation.
+   */
+  diagnosis?: DiagnosisView | null;
 }
 
 export type RemediationStage = {
@@ -141,30 +157,36 @@ const REMEDIATION = {
 type Detail = { status: GraphStatus; lines: string[]; shadow?: boolean };
 
 const SHADOW_NOTE = "shadow - not the diagnosis";
+const FEEDS_NOTE = "feeds the diagnosis";
+const NOT_IN_CATALOG = "not in the remediation catalog";
 
-/** Retrieval and the LLM as a shadow run shows them. Every line comes from a field of the run. */
-function shadowNodes(shadow: ShadowView): Record<string, Detail> {
+/**
+ * Retrieval and the LLM as the run shows them. Every line comes from a field of the run. Beside the
+ * pipeline they are shadow; when the AI made the diagnosis (`feeds`) they are part of it.
+ */
+function reasoningNodes(shadow: ShadowView, feeds: boolean): Record<string, Detail> {
+  const note = feeds ? FEEDS_NOTE : SHADOW_NOTE;
   const { retrieval } = shadow;
   let rag: Detail;
   if (retrieval?.error) {
-    rag = { status: "failed", lines: ["retrieval failed", SHADOW_NOTE] };
+    rag = { status: "failed", lines: ["retrieval failed", note] };
   } else if (retrieval?.enabled) {
     rag = {
       status: retrieval.chunks > 0 ? "complete" : "empty",
       lines: [
         `${retrieval.chunks} runbook chunks`,
         `knowledge ${retrieval.knowledgeVersions.join(", ") || "unversioned"}`,
-        SHADOW_NOTE,
+        note,
       ],
     };
   } else {
-    rag = { status: "unavailable", lines: ["no runbook corpus was loaded", SHADOW_NOTE] };
+    rag = { status: "unavailable", lines: ["no runbook corpus was loaded", note] };
   }
 
   const who = `${shadow.provider ?? "?"}:${shadow.model ?? "?"}`;
   let llm: Detail;
   if (shadow.decision === "abstain") {
-    llm = { status: "abstained", lines: ["abstained", who, SHADOW_NOTE] };
+    llm = { status: "abstained", lines: ["abstained", who, note] };
   } else {
     const score = shadow.confidence === null ? "" : ` (${shadow.confidence.toFixed(2)})`;
     const grounding =
@@ -179,11 +201,59 @@ function shadowNodes(shadow: ShadowView): Record<string, Detail> {
         `selected ${shadow.selectedHypothesis ? humanize(shadow.selectedHypothesis) : "-"}${score}`,
         grounding,
         who,
-        SHADOW_NOTE,
+        note,
       ],
     };
   }
+  if (feeds) return { rag, llm_reasoning: llm };
   return { rag: { ...rag, shadow: true }, llm_reasoning: { ...llm, shadow: true } };
+}
+
+/**
+ * The Diagnosis Output node when the backend says who made the diagnosis. The backend's own lines
+ * (pipeline._diagnosis_node, pinned by its tests), with the category humanized as everywhere in this
+ * UI. An abstention is its own outcome: neither a failed diagnosis nor the top-ranked guess.
+ */
+function diagnosisNode(d: DiagnosisView, correlation: GraphSource["correlation"]): Detail {
+  const score = (correlation?.topScore ?? 0).toFixed(4);
+  const label = d.label === "rules" ? [] : [d.label];
+  if (d.state === "pending") {
+    return d.source === "rules"
+      ? { status: "pending", lines: ["no conclusion yet", ...label] }
+      : { status: "pending", lines: [d.label] };
+  }
+  if (d.source === "rules") {
+    if (d.state === "diagnosed") {
+      return {
+        status: "complete",
+        lines: [
+          d.category ? humanize(d.category) : "-",
+          `score ${score}`,
+          ...(label.length > 0 ? label : ["rules only - no LLM involved"]),
+        ],
+      };
+    }
+    return {
+      status: "abstained",
+      lines: ["abstained - evidence below threshold", `top score ${score}`, ...label],
+    };
+  }
+  const who = d.model ?? "unknown model";
+  if (d.state === "diagnosed") {
+    const confidence =
+      d.confidence === null ? "confidence not reported" : `confidence ${d.confidence.toFixed(2)}`;
+    return {
+      status: "complete",
+      lines: [d.category ? humanize(d.category) : "-", confidence, `${d.label} - ${who}`],
+    };
+  }
+  if (d.state === "proposed") {
+    return {
+      status: "complete",
+      lines: [`proposed: ${d.proposedCause ?? "-"}`, NOT_IN_CATALOG, d.label],
+    };
+  }
+  return { status: "abstained", lines: [d.label, who] };
 }
 
 /** A stage that actually ran and produced an outcome (a refusal, a rejection or a failure is an
@@ -301,7 +371,9 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
     ...telemetryNodes(source),
   };
 
-  if (!correlation) {
+  if (source.diagnosis) {
+    detail.diagnosis = diagnosisNode(source.diagnosis, correlation);
+  } else if (!correlation) {
     detail.diagnosis = { status: "pending", lines: ["no conclusion yet"] };
   } else if (top) {
     detail.diagnosis = {
@@ -324,7 +396,10 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
   }
 
   if (source.shadow) {
-    Object.assign(detail, shadowNodes(source.shadow));
+    // The run is in the pipeline, not beside it, only once the AI's answer IS the diagnosis. A fallback to
+    // the rules, or an AI still reasoning, leaves it shadow.
+    const feeds = source.diagnosis?.source === "ai" && source.diagnosis.state !== "pending";
+    Object.assign(detail, reasoningNodes(source.shadow, feeds));
   } else {
     for (const [id, reason] of Object.entries(NOT_WIRED)) {
       detail[id] = { status: "unavailable", lines: [reason] };
@@ -398,5 +473,6 @@ export function graphSourceOf(api: ApiIncidentDetail): GraphSource {
       : null,
     remediation: api.remediation ?? null,
     shadow: shadowViewOf(api.shadow, correlation?.top_category ?? null),
+    diagnosis: diagnosisViewOf(api.effective_diagnosis),
   };
 }
