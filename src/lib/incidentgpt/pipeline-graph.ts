@@ -138,10 +138,23 @@ const EDGES: readonly (readonly [string, string])[] = [
   ["execute", "verify"],
 ];
 
-/** Built and tested, deliberately not wired into the live pipeline. */
+/**
+ * What retrieval and the LLM say for a backend that does not report who made the diagnosis (it predates
+ * ADR-010): for that backend they really were built and not wired into the live pipeline. Never used for
+ * one that does report it, where both are wired and, when no run is recorded, merely did not run for this
+ * incident (see `noRunNodes`).
+ */
 const NOT_WIRED: Record<string, string> = {
   rag: "retrieval built, not wired into the live pipeline",
   llm_reasoning: "LLM reasoning not enabled - no confidence computed",
+};
+
+/** Why no AI run is recorded for an incident, in the backend's own reasons (`fallback_reason`). */
+const AI_DID_NOT_RUN: Record<NonNullable<DiagnosisView["fallbackReason"]>, string> = {
+  not_run: "the AI did not run for this incident",
+  timeout: "the AI did not answer in time",
+  ai_failed: "the AI call failed",
+  ungrounded: "the AI's answer was not used",
 };
 
 const NOT_EXPOSED = "not reported by this backend";
@@ -207,6 +220,34 @@ function reasoningNodes(shadow: ShadowView, feeds: boolean): Record<string, Deta
   }
   if (feeds) return { rag, llm_reasoning: llm };
   return { rag: { ...rag, shadow: true }, llm_reasoning: { ...llm, shadow: true } };
+}
+
+/**
+ * Retrieval and the LLM when no run of them was recorded for this incident. A backend that says who made
+ * the diagnosis (ADR-010) also says why there is no run: the AI is still working (its own label, as is), or
+ * it did not run, did not answer in time, or failed. Only a backend that says nothing keeps the old "not
+ * wired" text, because for that backend it is true. Every line is a reason the backend gave, never a guess.
+ */
+function noRunNodes(diagnosis: DiagnosisView | null | undefined): Record<string, Detail> {
+  if (!diagnosis) {
+    return Object.fromEntries(
+      Object.entries(NOT_WIRED).map(([id, reason]) => [
+        id,
+        { status: "unavailable", lines: [reason] } satisfies Detail,
+      ]),
+    );
+  }
+  const waiting = diagnosis.state === "pending";
+  const line = waiting
+    ? diagnosis.label
+    : diagnosis.fallbackReason
+      ? AI_DID_NOT_RUN[diagnosis.fallbackReason]
+      : "no AI run was recorded for this incident";
+  const status: GraphStatus = waiting ? "pending" : "unavailable";
+  return {
+    rag: { status, lines: [line] },
+    llm_reasoning: { status, lines: [line] },
+  };
 }
 
 /**
@@ -401,9 +442,7 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
     const feeds = source.diagnosis?.source === "ai" && source.diagnosis.state !== "pending";
     Object.assign(detail, reasoningNodes(source.shadow, feeds));
   } else {
-    for (const [id, reason] of Object.entries(NOT_WIRED)) {
-      detail[id] = { status: "unavailable", lines: [reason] };
-    }
+    Object.assign(detail, noRunNodes(source.diagnosis));
   }
   for (const [id, key] of Object.entries(REMEDIATION)) {
     const stage = source.remediation?.[key];
