@@ -195,11 +195,21 @@ describe("retrieval and the LLM when the AI left no run for this incident", () =
     }
   });
 
-  it("says only that no run was recorded when the backend gave no reason", () => {
-    for (const n of both(withSource({ diagnosis: diagnosisOf({}) }))) {
-      expect(n).toMatchObject({
+  it("keeps the old text in rules mode, where the AI really is not enabled", () => {
+    // No fallback reason and not the AI's: rules mode. Pending in rules mode is labelled just "rules",
+    // which says nothing about what these stages are waiting for.
+    for (const diagnosis of [
+      diagnosisOf({}),
+      diagnosisOf({ state: "pending", label: "rules", category: null }),
+    ]) {
+      const [rag, llm] = both(withSource({ diagnosis }));
+      expect(rag).toMatchObject({
         status: "unavailable",
-        lines: ["no AI run was recorded for this incident"],
+        lines: ["retrieval built, not wired into the live pipeline"],
+      });
+      expect(llm).toMatchObject({
+        status: "unavailable",
+        lines: ["LLM reasoning not enabled - no confidence computed"],
       });
     }
   });

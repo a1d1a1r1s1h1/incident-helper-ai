@@ -139,10 +139,10 @@ const EDGES: readonly (readonly [string, string])[] = [
 ];
 
 /**
- * What retrieval and the LLM say for a backend that does not report who made the diagnosis (it predates
- * ADR-010): for that backend they really were built and not wired into the live pipeline. Never used for
- * one that does report it, where both are wired and, when no run is recorded, merely did not run for this
- * incident (see `noRunNodes`).
+ * What retrieval and the LLM say when the AI is not in charge of the diagnosis: a backend that does not
+ * report who made it (it predates ADR-010), or rules mode. There they really are built and not wired into
+ * the live pipeline. When the AI is in charge both are wired and, with no run recorded, merely did not run
+ * for this incident (see `noRunNodes`).
  */
 const NOT_WIRED: Record<string, string> = {
   rag: "retrieval built, not wired into the live pipeline",
@@ -223,31 +223,32 @@ function reasoningNodes(shadow: ShadowView, feeds: boolean): Record<string, Deta
 }
 
 /**
- * Retrieval and the LLM when no run of them was recorded for this incident. A backend that says who made
- * the diagnosis (ADR-010) also says why there is no run: the AI is still working (its own label, as is), or
- * it did not run, did not answer in time, or failed. Only a backend that says nothing keeps the old "not
- * wired" text, because for that backend it is true. Every line is a reason the backend gave, never a guess.
+ * Retrieval and the LLM when no run of them was recorded for this incident. When the AI is in charge of the
+ * diagnosis (ADR-010) the backend also says why there is no run: it is still working (its own label, as is),
+ * or the reason it fell back (it did not run, did not answer in time, or failed). In rules mode, and for a
+ * backend that does not say who made the diagnosis, the AI really is not enabled, so the old "not wired"
+ * text is true and stays. Mirrors the backend's `diagnosis.no_run`. Every line is a reason the backend gave,
+ * never a guess.
  */
 function noRunNodes(diagnosis: DiagnosisView | null | undefined): Record<string, Detail> {
-  if (!diagnosis) {
-    return Object.fromEntries(
-      Object.entries(NOT_WIRED).map(([id, reason]) => [
-        id,
-        { status: "unavailable", lines: [reason] } satisfies Detail,
-      ]),
-    );
-  }
-  const waiting = diagnosis.state === "pending";
-  const line = waiting
-    ? diagnosis.label
-    : diagnosis.fallbackReason
-      ? AI_DID_NOT_RUN[diagnosis.fallbackReason]
-      : "no AI run was recorded for this incident";
-  const status: GraphStatus = waiting ? "pending" : "unavailable";
-  return {
+  const both = (status: GraphStatus, line: string): Record<string, Detail> => ({
     rag: { status, lines: [line] },
     llm_reasoning: { status, lines: [line] },
-  };
+  });
+  if (diagnosis?.fallbackReason) {
+    return both("unavailable", AI_DID_NOT_RUN[diagnosis.fallbackReason]);
+  }
+  // Rules mode is pending too (no correlation yet) but its label is just "rules": only the AI's own labels
+  // ("gathering evidence", "the AI is reasoning") say what the stages are waiting for.
+  if (diagnosis?.state === "pending" && diagnosis.label !== "rules") {
+    return both("pending", diagnosis.label);
+  }
+  return Object.fromEntries(
+    Object.entries(NOT_WIRED).map(([id, reason]) => [
+      id,
+      { status: "unavailable", lines: [reason] } satisfies Detail,
+    ]),
+  );
 }
 
 /**
