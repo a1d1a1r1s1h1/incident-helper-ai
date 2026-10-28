@@ -4,7 +4,7 @@ import shadowDetailJson from "./fixtures/incident-detail-shadow.json";
 import aiDetailJson from "./fixtures/incident-detail-ai.json";
 import fallbackDetailJson from "./fixtures/incident-detail-fallback.json";
 import eventsJson from "./fixtures/incident-events.json";
-import type { GraphNode, PipelineGraph } from "./contracts";
+import type { DiagnosisView, GraphNode, PipelineGraph } from "./contracts";
 import { toIncidentDetail } from "./mappers";
 import {
   REACHED,
@@ -106,10 +106,14 @@ describe("the investigation graph of a real incident", () => {
     });
   });
 
-  it("marks retrieval and the LLM as not wired, never as pending", () => {
+  it("marks retrieval and the LLM as not wired, never as pending, for a backend that says nothing about the AI", () => {
+    // The recorded response predates ADR-010: it reports no `effective_diagnosis`, and for that backend
+    // retrieval and the LLM really were built and not wired in.
+    expect(source.diagnosis).toBeFalsy();
     for (const id of ["rag", "llm_reasoning"]) {
       expect(node(graph, id).status).toBe("unavailable");
     }
+    expect(node(graph, "rag").lines).toEqual(["retrieval built, not wired into the live pipeline"]);
     expect(node(graph, "llm_reasoning").lines.join(" ")).toMatch(/no confidence computed/);
   });
 
@@ -131,6 +135,104 @@ describe("the investigation graph of a real incident", () => {
   it("is what the incident view carries", () => {
     const view = toIncidentDetail(detail, events);
     expect(view.graph).toEqual(graph);
+  });
+});
+
+describe("retrieval and the LLM when the AI left no run for this incident", () => {
+  const diagnosisOf = (change: Partial<DiagnosisView>): DiagnosisView => ({
+    state: "diagnosed",
+    source: "rules",
+    label: "rules",
+    category: "memory_exhaustion",
+    proposedCause: null,
+    explanation: null,
+    confidence: null,
+    model: null,
+    grounded: null,
+    fallbackReason: null,
+    similarCases: [],
+    casesUnavailable: null,
+    generatedAt: null,
+    ...change,
+  });
+  const both = (g: PipelineGraph) => ["rag", "llm_reasoning"].map((id) => node(g, id));
+  // A backend that reports who diagnosed has both wired: it must never say they are switched off.
+  const switchedOff = /not enabled|not wired|no confidence computed/;
+
+  it.each([
+    ["not_run", "rules (AI did not run)", "the AI did not run for this incident"],
+    ["timeout", "rules (AI unavailable)", "the AI did not answer in time"],
+    ["ai_failed", "rules (AI unavailable)", "the AI call failed"],
+    ["ungrounded", "rules (AI answer ungrounded)", "the AI's answer was not used"],
+  ] as const)(
+    "says why for a fallback of %s, and never that it is switched off",
+    (reason, label, line) => {
+      const g = withSource({ diagnosis: diagnosisOf({ label, fallbackReason: reason }) });
+      for (const n of both(g)) {
+        expect(n).toMatchObject({ status: "unavailable", lines: [line] });
+        expect(n.lines.join(" ")).not.toMatch(switchedOff);
+      }
+    },
+  );
+
+  it("shows the AI as working while it is, in the backend's own words", () => {
+    const reasoning = withSource({
+      diagnosis: diagnosisOf({
+        state: "pending",
+        source: "ai",
+        label: "the AI is reasoning",
+        category: null,
+      }),
+    });
+    for (const n of both(reasoning)) {
+      expect(n).toMatchObject({ status: "pending", lines: ["the AI is reasoning"] });
+    }
+    const early = withSource({
+      diagnosis: diagnosisOf({ state: "pending", label: "gathering evidence", category: null }),
+    });
+    for (const n of both(early)) {
+      expect(n).toMatchObject({ status: "pending", lines: ["gathering evidence"] });
+    }
+  });
+
+  it("keeps the old text in rules mode, where the AI really is not enabled", () => {
+    // No fallback reason and not the AI's: rules mode. Pending in rules mode is labelled just "rules",
+    // which says nothing about what these stages are waiting for.
+    for (const diagnosis of [
+      diagnosisOf({}),
+      diagnosisOf({ state: "pending", label: "rules", category: null }),
+    ]) {
+      const [rag, llm] = both(withSource({ diagnosis }));
+      expect(rag).toMatchObject({
+        status: "unavailable",
+        lines: ["retrieval built, not wired into the live pipeline"],
+      });
+      expect(llm).toMatchObject({
+        status: "unavailable",
+        lines: ["LLM reasoning not enabled - no confidence computed"],
+      });
+    }
+  });
+
+  it("is never the stage the incident got to", () => {
+    for (const diagnosis of [
+      diagnosisOf({ fallbackReason: "not_run", label: "rules (AI did not run)" }),
+      diagnosisOf({ state: "pending", source: "ai", label: "the AI is reasoning" }),
+    ]) {
+      expect(both(withSource({ diagnosis })).some((n) => n.current)).toBe(false);
+    }
+  });
+
+  it("is overruled by a recorded run, which is drawn from its own fields", () => {
+    const run = graphSourceOf(incidentDetailSchema.parse(shadowDetailJson));
+    expect(run.shadow).toBeTruthy();
+    const g = buildPipelineGraph({
+      ...run,
+      diagnosis: diagnosisOf({ fallbackReason: "timeout", label: "rules (AI unavailable)" }),
+    });
+    for (const n of both(g)) {
+      expect(n.lines).not.toContain("the AI did not answer in time");
+    }
   });
 });
 
