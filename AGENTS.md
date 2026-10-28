@@ -142,6 +142,15 @@ The hosted Lovable app cannot reach `localhost`. Two ways to run it:
   a backend that does not report them. The same stages are listed in the page's Remediation panel
   (`components/monitoring/remediation-state.tsx`). Nothing here can approve or run anything. A wire animates
   only where both ends really ran; a policy denial, a rejection and a failed execution count as stages that ran.
+  The graph moves with the cursor, as presentation only (`src/test/pipeline-graph-interaction.test.tsx`): drag the
+  canvas to pan, Ctrl/Cmd + wheel (or a trackpad pinch) zooms toward the pointer (20-150%; the plain wheel is left
+  to the page), double-click the empty canvas or the Fit button fits the whole graph, hovering or focusing a
+  stage lights its wires and dims the rest, and clicking one opens its full text below the graph. It must never
+  add, remove or un-animate a wire, and it adds no action. Each stage's click target is named by position
+  ("Stage 5 details") with the title as its description, NOT by the title: a stage is called "Execute", and the
+  test that no button matches `approve|reject|execute` would otherwise fail. The view opens on the stage the
+  incident reached once, and never re-centres after the person has moved it (a data refresh builds a new graph
+  object every time).
 - **The AI's run: shadow, or the diagnosis.** The backend can run retrieval and an LLM and record what the
   model said (an optional worker, off by default). In its default `rules` mode that run is *beside* the
   pipeline (ADR-007 in the backend repo) and changes nothing: the incident detail's `shadow` section (null

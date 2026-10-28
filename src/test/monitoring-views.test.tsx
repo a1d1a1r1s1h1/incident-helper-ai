@@ -391,9 +391,14 @@ describe("one incident, with real backend data", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
     expect(zoomed()).toBe("0.5");
     expect(screen.getByText("50%")).toBeTruthy();
+    // 50% is no longer the floor: fitting all 18 stages on a laptop screen needs about 27-30%.
+    expect(screen.getByRole("button", { name: "Zoom out" }).hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(zoomed()).toBe("0.2");
     expect(screen.getByRole("button", { name: "Zoom out" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(zoomed()).toBe("0.75");
+    expect(zoomed()).toBe("0.3");
     expect(region.querySelectorAll("[data-node]")).toHaveLength(18);
   });
 
