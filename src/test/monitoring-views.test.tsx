@@ -669,6 +669,27 @@ describe("one incident, with real backend data", () => {
       ).toBeTruthy();
     });
 
+    it("offers Approve and Reject as links into the console for an incident awaiting a decision", async () => {
+      mocks.incident.mockResolvedValue(ok(aiDetail));
+      await show("incident");
+      await screen.findByText(aiDetail.narrative.headline);
+      const href = `http://localhost:8000/ui/incidents/${aiDetail.summary.incident_id}/workspace`;
+      expect(screen.getByRole("link", { name: /^Approve in console/ }).getAttribute("href")).toBe(
+        href,
+      );
+      expect(screen.getByRole("link", { name: /^Reject in console/ }).getAttribute("href")).toBe(
+        href,
+      );
+      // They are links: nothing on the page is a button that approves, rejects or runs anything.
+      expect(screen.queryByRole("button", { name: /approve|reject|execute/i })).toBeNull();
+    });
+
+    it("shows no console links when the backend reported no remediation stages", async () => {
+      await show("incident");
+      await screen.findByText(detail.narrative.headline);
+      expect(screen.queryByRole("link", { name: /in console/ })).toBeNull();
+    });
+
     it("shows the AI's own rationale as the explanation, with its source, and as text only", async () => {
       mocks.incident.mockResolvedValue(
         ok({
