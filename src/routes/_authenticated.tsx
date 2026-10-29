@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { setFixtureMode, useDataMode } from "@/lib/incidentgpt/data-mode";
 import { useBackendStatus } from "@/lib/incidentgpt/source";
 import { BackendPill, BrandMark, DemoBadge } from "@/components/monitoring/primitives";
+import { ToolLinks } from "@/components/monitoring/tool-links";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -146,6 +147,7 @@ function Layout() {
           <Button size="icon" variant="ghost" className="md:hidden" aria-label="Open menu" onClick={() => setNavOpen(true)}><Menu className="size-4" /></Button>
           <span className="font-mono text-xs text-muted-foreground">{onChat ? "log-triage (beta)" : pathname.split("/")[1] || "overview"}</span>
           <div className="ml-auto flex items-center gap-3">
+            <ToolLinks />
             {mode === "fixtures" ? (
               <button type="button" onClick={() => setFixtureMode(false)} className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Turn off demo data">
                 <DemoBadge />
