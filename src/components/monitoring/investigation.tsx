@@ -47,11 +47,13 @@ export function EvidenceList({ items, highlight }: { items: Evidence[]; highligh
   return (
     <ul className="divide-y rounded-md border font-mono text-xs">
       {items.map((e) => (
-        <li key={e.id} className={cn("grid gap-1 px-3 py-2 sm:grid-cols-[60px_80px_180px_1fr]", highlight?.includes(e.id) && "bg-primary/5")}>
+        // `minmax(0,1fr)`, not `1fr`: a bare `1fr` cannot shrink below its content, so a long unbroken excerpt
+        // (a derived feature's numbers as JSON) pushed out of the box instead of wrapping.
+        <li key={e.id} className={cn("grid grid-cols-[minmax(0,1fr)] gap-1 px-3 py-2 sm:grid-cols-[60px_80px_180px_minmax(0,1fr)]", highlight?.includes(e.id) && "bg-primary/5")}>
           <span className="text-muted-foreground">{e.at ? clock(e.at) : "—"}</span>
           <span className="uppercase text-info">{e.source.replace("_", " ")}</span>
           <span className="truncate text-muted-foreground" title={e.resource ?? undefined}>{e.resource ?? "no sources"}</span>
-          <span className="break-words">{e.excerpt}</span>
+          <span className="min-w-0 break-words">{e.excerpt}</span>
         </li>
       ))}
     </ul>
