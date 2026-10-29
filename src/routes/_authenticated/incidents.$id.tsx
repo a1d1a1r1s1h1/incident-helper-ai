@@ -24,6 +24,7 @@ import {
 import { AiDiagnosis, DiagnosisPill, SeenBeforePanel } from "@/components/monitoring/diagnosis";
 import { PipelineGraphView } from "@/components/monitoring/pipeline-graph";
 import { RemediationState } from "@/components/monitoring/remediation-state";
+import { ConsoleActions } from "@/components/monitoring/console-actions";
 import { ShadowReasoning } from "@/components/monitoring/shadow-reasoning";
 import { ViewGate, pageHead } from "@/components/monitoring/view-gate";
 
@@ -291,7 +292,10 @@ function Investigation() {
                         ))}
                       </div>
                     ) : d.remediationState ? (
-                      <RemediationState stages={d.remediationState} />
+                      <div className="space-y-3">
+                        <RemediationState stages={d.remediationState} />
+                        {!demo && <ConsoleActions incidentId={d.id} stages={d.remediationState} />}
+                      </div>
                     ) : (
                       <Unavailable
                         what="Remediation proposals"
