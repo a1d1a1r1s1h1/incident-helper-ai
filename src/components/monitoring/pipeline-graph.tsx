@@ -19,8 +19,8 @@ import { wireIsLive } from "@/lib/incidentgpt/pipeline-graph";
  * from the same real data (see lib/incidentgpt/pipeline-graph.ts for what each node may say).
  *
  * A wire animates only where evidence really flowed: both ends reached. Animating a wire into a
- * stage that never ran would show data moving where none did. A shadow stage (the LLM run beside
- * the pipeline) has a dashed border, and its wire into the diagnosis never animates.
+ * stage that never ran would show data moving where none did. A stage whose answer was not used as
+ * the diagnosis has a dashed border, and its wire into the diagnosis never animates.
  *
  * The cursor moves it around: drag the canvas to pan, Ctrl (or Cmd) + wheel or a trackpad pinch
  * to zoom toward the pointer, double-click the empty canvas to fit the whole graph, hover a stage
@@ -448,7 +448,7 @@ export function PipelineGraphView({ graph }: { graph: PipelineGraph }) {
                     key={node.id}
                     data-node={node.id}
                     data-status={node.status}
-                    data-shadow={node.shadow || undefined}
+                    data-not-used={node.notUsed || undefined}
                     data-dimmed={dimmed || undefined}
                     data-selected={selected === node.id || undefined}
                     aria-current={node.current ? "step" : undefined}
@@ -457,7 +457,7 @@ export function PipelineGraphView({ graph }: { graph: PipelineGraph }) {
                     className={cn(
                       "absolute overflow-hidden rounded-md border px-3 py-2 transition-opacity motion-reduce:transition-none",
                       style.card,
-                      node.shadow && "border-dashed",
+                      node.notUsed && "border-dashed",
                       node.current && "ring-2 ring-primary",
                       selected === node.id && "ring-2 ring-ring",
                       dimmed && "opacity-40",
@@ -545,9 +545,9 @@ export function PipelineGraphView({ graph }: { graph: PipelineGraph }) {
               </li>
             ))}
           </ul>
-          {selectedNode.shadow && (
+          {selectedNode.notUsed && (
             <p className="mt-2 text-xs text-muted-foreground">
-              Runs beside the pipeline: nothing downstream takes its output.
+              The AI's answer was not used as the diagnosis: nothing downstream takes its output.
             </p>
           )}
           {fedBy.length > 0 && (

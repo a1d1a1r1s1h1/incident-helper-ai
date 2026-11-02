@@ -1,7 +1,7 @@
 /**
  * The reasoning proxy behind `POST /api/reason` (backend repo, ADR-009).
  *
- * The IncidentGPT backend's shadow-reasoning worker and replay harness run on a laptop. The Lovable AI
+ * The IncidentGPT backend's AI reasoning worker and replay harness run on a laptop. The Lovable AI
  * gateway key belongs to this project and is only ever held by its server code, so the laptop cannot
  * call the gateway itself. It calls this route instead, with a shared bearer token, and this route
  * forwards an OpenAI chat-completions request to the gateway with the project's own key.

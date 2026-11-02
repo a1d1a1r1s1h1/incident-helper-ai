@@ -491,9 +491,9 @@ describe("one incident, with real backend data", () => {
     });
   });
 
-  describe("when an LLM was run beside the pipeline (shadow)", () => {
+  describe("when an AI run exists but its answer was not used as the diagnosis", () => {
     const run = {
-      mode: "shadow",
+      mode: "ai",
       configuration: "full",
       generated_at: "2026-10-21T21:00:00+00:00",
       duration_seconds: 31.4,
@@ -520,19 +520,19 @@ describe("one incident, with real backend data", () => {
       },
     };
     const withRun = (change: Record<string, unknown> = {}) =>
-      mocks.incident.mockResolvedValue(ok({ ...detail, shadow: { ...run, ...change } }));
+      mocks.incident.mockResolvedValue(ok({ ...detail, reasoning_run: { ...run, ...change } }));
     const region = () => screen.getByRole("region", { name: "Investigation pipeline graph" });
     const at = (id: string) => region().querySelector<HTMLElement>(`[data-node="${id}"]`)!;
 
-    it("lights retrieval and the LLM in the graph, dashed and labelled shadow", async () => {
+    it("lights retrieval and the LLM in the graph, dashed and labelled as not used", async () => {
       withRun();
       await show("incident");
       await screen.findByText(detail.narrative.headline);
       for (const id of ["rag", "llm_reasoning"]) {
         expect(at(id).dataset.status, id).toBe("complete");
-        expect(at(id).dataset.shadow, id).toBe("true");
+        expect(at(id).dataset.notUsed, id).toBe("true");
         expect(at(id).className, id).toContain("border-dashed");
-        expect(within(at(id)).getByText("shadow - not the diagnosis")).toBeTruthy();
+        expect(within(at(id)).getByText("answer not used as the diagnosis")).toBeTruthy();
       }
       expect(within(at("rag")).getByText("2 runbook chunks")).toBeTruthy();
       expect(
@@ -540,12 +540,12 @@ describe("one incident, with real backend data", () => {
       ).toBeTruthy();
       // The diagnosis is still the rules'.
       expect(within(at("diagnosis")).getByText("rules only - no LLM involved")).toBeTruthy();
-      expect(at("diagnosis").dataset.shadow).toBeUndefined();
+      expect(at("diagnosis").dataset.notUsed).toBeUndefined();
       expect(at("diagnosis").getAttribute("aria-current")).toBe("step");
-      expect(screen.getByText(/Dashed cards are shadow/)).toBeTruthy();
+      expect(screen.getByText(/Dashed cards ran, but the AI's answer was not used/)).toBeTruthy();
     });
 
-    it("animates the wires inside the shadow branch but never the one into the diagnosis", async () => {
+    it("animates the wires inside the not-used branch but never the one into the diagnosis", async () => {
       withRun();
       await show("incident");
       await screen.findByText(detail.narrative.headline);
@@ -554,31 +554,7 @@ describe("one incident, with real backend data", () => {
       expect(region().querySelectorAll("svg path")).toHaveLength(22);
     });
 
-    it("shows what the LLM said next to what the rules concluded, as shadow", async () => {
-      withRun();
-      await show("incident");
-      await screen.findByText(detail.narrative.headline);
-      const panel = document.querySelector<HTMLElement>("[data-shadow-reasoning]")!;
-      expect(panel).toBeTruthy();
-      expect(within(panel).getByText("shadow")).toBeTruthy();
-      expect(
-        within(panel).getByText(/This is not the diagnosis, and nothing acted on it/),
-      ).toBeTruthy();
-      expect(within(panel).getByText("Rules (the diagnosis)")).toBeTruthy();
-      expect(within(panel).getByText("Memory exhaustion (confidence 0.85)")).toBeTruthy();
-      expect(within(panel).getByText("The LLM and the rules named the same cause.")).toBeTruthy();
-      expect(within(panel).getByText("Repeated OOM kills on the payment container.")).toBeTruthy();
-      expect(within(panel).getByText("k8s_resource_event:2508")).toBeTruthy();
-      expect(
-        within(panel).getByText("Every id it cited exists in this incident's evidence."),
-      ).toBeTruthy();
-      expect(panel.textContent).toContain("ollama:qwen2.5:7b-instruct");
-      expect(panel.textContent).toContain("2 runbook chunks (knowledge 1.0)");
-      // It is not an "AI explanation supplied by the backend": that message is replaced, not echoed.
-      expect(screen.queryByText(/No AI explanation supplied by the backend/)).toBeNull();
-    });
-
-    it("says when the LLM disagreed with the rules, and when its citations were not real", async () => {
+    it("says in the graph when the AI's citations were not real", async () => {
       withRun({
         selected_hypothesis: "cpu_throttling",
         grounded: false,
@@ -588,34 +564,14 @@ describe("one incident, with real backend data", () => {
       });
       await show("incident");
       await screen.findByText(detail.narrative.headline);
-      const panel = document.querySelector<HTMLElement>("[data-shadow-reasoning]")!;
-      expect(
-        within(panel).getByText("The LLM named a different cause from the rules."),
-      ).toBeTruthy();
-      expect(panel.textContent).toMatch(
-        /Not grounded: cited evidence reference ids that do not exist/,
-      );
       expect(within(at("llm_reasoning")).getByText("grounding check failed")).toBeTruthy();
     });
 
-    it("shows an abstaining LLM as abstained, with no comparison", async () => {
+    it("shows an abstaining AI run as abstained in the graph", async () => {
       withRun({ decision: "abstain", selected_hypothesis: null, reasoning_confidence: 0 });
       await show("incident");
       await screen.findByText(detail.narrative.headline);
-      const panel = document.querySelector<HTMLElement>("[data-shadow-reasoning]")!;
-      expect(within(panel).getByText("Abstained")).toBeTruthy();
-      expect(within(panel).getByText("No comparison: one side named no cause.")).toBeTruthy();
       expect(at("llm_reasoning").dataset.status).toBe("abstained");
-    });
-
-    it("renders text a model wrote as text, never as markup", async () => {
-      withRun({ rationale: '<img src="x" onerror="alert(1)"> <b>trust me</b>' });
-      await show("incident");
-      await screen.findByText(detail.narrative.headline);
-      const panel = document.querySelector<HTMLElement>("[data-shadow-reasoning]")!;
-      expect(panel.querySelector("img")).toBeNull();
-      expect(panel.querySelector("b")).toBeNull();
-      expect(panel.textContent).toContain('<img src="x" onerror="alert(1)"> <b>trust me</b>');
     });
 
     it("keeps remediation read-only", async () => {
@@ -658,12 +614,12 @@ describe("one incident, with real backend data", () => {
       expect(within(at("diagnosis")).getByText(`AI diagnosis - ${MODEL}`)).toBeTruthy();
       expect(within(at("diagnosis")).getByText("confidence 0.85")).toBeTruthy();
       for (const id of ["rag", "llm_reasoning"]) {
-        expect(at(id).dataset.shadow, id).toBeUndefined();
+        expect(at(id).dataset.notUsed, id).toBeUndefined();
         expect(within(at(id)).getByText("feeds the diagnosis")).toBeTruthy();
       }
-      // Nothing on the page still says the live pipeline is rules only, or that dashed cards are shadow.
+      // Nothing on the page still says the live pipeline is rules only, or that dashed cards say an answer was not used.
       expect(screen.queryByText(/does not use an llm/i)).toBeNull();
-      expect(screen.queryByText(/Dashed cards are shadow/)).toBeNull();
+      expect(screen.queryByText(/Dashed cards ran, but the AI's answer was not used/)).toBeNull();
       expect(
         screen.getByText(/Diagnosed by the AI \(lovable-gateway:google\/gemini-3\.8-flash\)/),
       ).toBeTruthy();
@@ -717,8 +673,8 @@ describe("one incident, with real backend data", () => {
       expect(label()!.textContent).toBe("rules (AI unavailable)");
       expect(within(at("diagnosis")).getByText("rules (AI unavailable)")).toBeTruthy();
       expect(screen.getByText(/The rules' conclusion stands.*did not answer in time/)).toBeTruthy();
-      // The AI's run is still shown, as shadow: it did not make this diagnosis.
-      expect(at("llm_reasoning").dataset.shadow).toBe("true");
+      // The AI's run is still shown, as not used: it did not make this diagnosis.
+      expect(at("llm_reasoning").dataset.notUsed).toBe("true");
       expect(document.querySelector("[data-ai-diagnosis]")).toBeNull();
     });
 
