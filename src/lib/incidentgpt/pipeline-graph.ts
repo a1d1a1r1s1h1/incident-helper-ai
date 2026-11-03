@@ -7,11 +7,10 @@
  *
  * - A node says only what a real field of the incident says. No count, score or timing is
  *   made up, and a stage that cannot be seen is "unavailable", not "pending".
- * - Retrieval (RAG) and the LLM are unavailable unless the backend ran them. Run beside the pipeline
- *   (shadow) they show that run, labelled shadow, and the wire out of the LLM into the diagnosis
- *   stays dark: the diagnosis is the rules'. When the AI made the diagnosis (ADR-010) the same run is
- *   in the pipeline: the two cards drop the shadow label, say they feed the diagnosis, and the wire
- *   lights. A fallback to the rules, or an AI still reasoning, keeps them shadow. The diagnosis node
+ * - Retrieval (RAG) and the LLM are unavailable unless the backend ran them. When the AI made the
+ *   diagnosis (ADR-010) the two cards say they feed the diagnosis and the wire out of the LLM lights.
+ *   When a run exists but its answer was not used (a fallback to the rules, or an AI still reasoning)
+ *   the cards say so and that wire stays dark: the diagnosis is the rules'. The diagnosis node
  *   follows the backend's own lines (pipeline._diagnosis_node), with categories humanized.
  * - The five remediation stages (plan, policy check, approval, execution, verification) show what
  *   the backend console computed and recorded, read-only: pending until a person and the cluster
@@ -26,12 +25,12 @@ import type {
   GraphNode,
   GraphStatus,
   PipelineGraph,
-  ShadowView,
+  ReasoningRunView,
 } from "./contracts";
 import { diagnosisViewOf } from "./diagnosis";
 import { humanize } from "./format";
 import type { IncidentDetail as ApiIncidentDetail } from "./schemas";
-import { shadowViewOf } from "./shadow";
+import { reasoningRunViewOf } from "./reasoning-run";
 
 /** What the graph needs from an incident, independent of where it came from (live API or demo). */
 export interface GraphSource {
@@ -75,10 +74,10 @@ export interface GraphSource {
     verification: RemediationStage;
   } | null;
   /**
-   * An LLM run beside the pipeline (shadow). Omitted or null = none was recorded, which the graph
-   * shows as retrieval and the LLM not enabled.
+   * The AI reasoning run recorded for the incident. Omitted or null = none was recorded, which the
+   * graph explains (retrieval and the LLM: no run).
    */
-  shadow?: ShadowView | null;
+  reasoningRun?: ReasoningRunView | null;
   /**
    * What the diagnosis is and who made it (ADR-010). Omitted or null = the backend did not say (an
    * older one): the diagnosis node is then the rules' own, derived from the correlation.
@@ -167,9 +166,9 @@ const REMEDIATION = {
   verify: "verification",
 } as const;
 
-type Detail = { status: GraphStatus; lines: string[]; shadow?: boolean };
+type Detail = { status: GraphStatus; lines: string[]; notUsed?: boolean };
 
-const SHADOW_NOTE = "shadow - not the diagnosis";
+const NOT_USED_NOTE = "answer not used as the diagnosis";
 const FEEDS_NOTE = "feeds the diagnosis";
 const NOT_IN_CATALOG = "not in the remediation catalog";
 
@@ -177,9 +176,9 @@ const NOT_IN_CATALOG = "not in the remediation catalog";
  * Retrieval and the LLM as the run shows them. Every line comes from a field of the run. Beside the
  * pipeline they are shadow; when the AI made the diagnosis (`feeds`) they are part of it.
  */
-function reasoningNodes(shadow: ShadowView, feeds: boolean): Record<string, Detail> {
-  const note = feeds ? FEEDS_NOTE : SHADOW_NOTE;
-  const { retrieval } = shadow;
+function reasoningNodes(run: ReasoningRunView, feeds: boolean): Record<string, Detail> {
+  const note = feeds ? FEEDS_NOTE : NOT_USED_NOTE;
+  const { retrieval } = run;
   let rag: Detail;
   if (retrieval?.error) {
     rag = { status: "failed", lines: ["retrieval failed", note] };
@@ -196,22 +195,22 @@ function reasoningNodes(shadow: ShadowView, feeds: boolean): Record<string, Deta
     rag = { status: "unavailable", lines: ["no runbook corpus was loaded", note] };
   }
 
-  const who = `${shadow.provider ?? "?"}:${shadow.model ?? "?"}`;
+  const who = `${run.provider ?? "?"}:${run.model ?? "?"}`;
   let llm: Detail;
-  if (shadow.decision === "abstain") {
+  if (run.decision === "abstain") {
     llm = { status: "abstained", lines: ["abstained", who, note] };
   } else {
-    const score = shadow.confidence === null ? "" : ` (${shadow.confidence.toFixed(2)})`;
+    const score = run.confidence === null ? "" : ` (${run.confidence.toFixed(2)})`;
     const grounding =
-      shadow.grounded === null
+      run.grounded === null
         ? "grounding not reported"
-        : shadow.grounded
+        : run.grounded
           ? "citations grounded"
           : "grounding check failed";
     llm = {
       status: "complete",
       lines: [
-        `selected ${shadow.selectedHypothesis ? humanize(shadow.selectedHypothesis) : "-"}${score}`,
+        `selected ${run.selectedHypothesis ? humanize(run.selectedHypothesis) : "-"}${score}`,
         grounding,
         who,
         note,
@@ -219,7 +218,7 @@ function reasoningNodes(shadow: ShadowView, feeds: boolean): Record<string, Deta
     };
   }
   if (feeds) return { rag, llm_reasoning: llm };
-  return { rag: { ...rag, shadow: true }, llm_reasoning: { ...llm, shadow: true } };
+  return { rag: { ...rag, notUsed: true }, llm_reasoning: { ...llm, notUsed: true } };
 }
 
 /**
@@ -348,14 +347,15 @@ function telemetryNodes(source: GraphSource): Record<string, Detail> {
 
 /**
  * Did evidence flow along a wire? Only if its source produced something and its target ran. The
- * one exception is a shadow stage: the model ran beside the pipeline, so nothing it produced went
- * into a stage that is not itself shadow (it would show the LLM feeding the diagnosis).
+ * one exception is a stage whose answer was not used: the AI's run did not become the diagnosis, so
+ * nothing it produced went into a stage that is not itself not used (it would show the LLM feeding
+ * the diagnosis).
  */
 export const wireIsLive = (
-  from: Pick<GraphNode, "status" | "shadow">,
-  to: Pick<GraphNode, "status" | "shadow">,
+  from: Pick<GraphNode, "status" | "notUsed">,
+  to: Pick<GraphNode, "status" | "notUsed">,
 ): boolean => {
-  if (from.shadow && !to.shadow) return false;
+  if (from.notUsed && !to.notUsed) return false;
   return REACHED.includes(from.status) && (REACHED.includes(to.status) || to.status === "empty");
 };
 
@@ -437,11 +437,11 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
     };
   }
 
-  if (source.shadow) {
-    // The run is in the pipeline, not beside it, only once the AI's answer IS the diagnosis. A fallback to
-    // the rules, or an AI still reasoning, leaves it shadow.
+  if (source.reasoningRun) {
+    // The run feeds the diagnosis only once the AI's answer IS the diagnosis. A fallback to the rules, or
+    // an AI still reasoning, leaves it not used.
     const feeds = source.diagnosis?.source === "ai" && source.diagnosis.state !== "pending";
-    Object.assign(detail, reasoningNodes(source.shadow, feeds));
+    Object.assign(detail, reasoningNodes(source.reasoningRun, feeds));
   } else {
     Object.assign(detail, noRunNodes(source.diagnosis));
   }
@@ -458,9 +458,9 @@ export function buildPipelineGraph(source: GraphSource): PipelineGraph {
     current: false,
   }));
 
-  // The furthest stage that actually produced something. A shadow stage never is: the model ran
-  // beside the pipeline, so it is not where the incident got to.
-  const reached = [...nodes].reverse().find((n) => REACHED.includes(n.status) && !n.shadow);
+  // The furthest stage that actually produced something. A stage whose answer was not used never is:
+  // it is not where the incident got to.
+  const reached = [...nodes].reverse().find((n) => REACHED.includes(n.status) && !n.notUsed);
   (reached ?? nodes[0]!).current = true;
 
   return { nodes, edges: EDGES.map(([from, to]) => ({ from, to })) };
@@ -512,7 +512,10 @@ export function graphSourceOf(api: ApiIncidentDetail): GraphSource {
         }
       : null,
     remediation: api.remediation ?? null,
-    shadow: shadowViewOf(api.shadow, correlation?.top_category ?? null),
+    reasoningRun: reasoningRunViewOf(
+      api.reasoning_run ?? api.shadow,
+      correlation?.top_category ?? null,
+    ),
     diagnosis: diagnosisViewOf(api.effective_diagnosis),
   };
 }

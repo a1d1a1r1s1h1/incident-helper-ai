@@ -39,7 +39,7 @@ import type {
 import { diagnosisViewOf, seenBeforeViewOf } from "./diagnosis";
 import { formatValue, humanize } from "./format";
 import { buildPipelineGraph, graphSourceOf } from "./pipeline-graph";
-import { shadowViewOf } from "./shadow";
+import { reasoningRunViewOf } from "./reasoning-run";
 import type {
   Infrastructure as ApiInfrastructure,
   ResourceMetrics as ApiResourceMetrics,
@@ -185,20 +185,21 @@ function describeEvent(eventType: string, payload: unknown): { title: string; de
         detail: hash ? `sha256 ${hash.slice(0, 12)}…` : undefined,
       };
     }
-    // An LLM run beside the pipeline. Titled as shadow so it is never read as the diagnosis.
+    // One AI reasoning run. The stored event keeps its original name, reasoning_shadow, from before
+    // shadow mode was removed: renaming it would rewrite history.
     case "reasoning_shadow": {
       const result = asObject(body?.result);
       const picked = asString(result?.selected_hypothesis);
       const abstained = asString(result?.decision) === "abstain";
       return {
-        title: "LLM shadow result",
-        detail: `${abstained ? "abstained" : picked ? humanize(picked) : "no cause named"} · not the diagnosis`,
+        title: "AI reasoning run",
+        detail: abstained ? "abstained" : picked ? humanize(picked) : "no cause named",
       };
     }
     case "reasoning_shadow_failed": {
       const error = asString(body?.error);
       return {
-        title: "LLM shadow run failed",
+        title: "AI reasoning run failed",
         detail: error ? error.slice(0, 160) : undefined,
       };
     }
@@ -412,13 +413,16 @@ export function toIncidentDetail(
     metricsUnavailable: extras.metrics?.unavailable ?? [],
     topology: toIncidentTopology(scope, extras.infrastructure ?? null),
     // The AI's own rationale, and only when the AI made the diagnosis: a fallback's is the rules', and a
-    // shadow run's opinion is shown as shadow. The raw stored record (`api.diagnosis`) is not display text.
+    // run that was not used is not shown as one. The raw stored record (`api.diagnosis`) is not display text.
     aiExplanation: diagnosis?.source === "ai" ? diagnosis.explanation : null,
     diagnosis,
     seenBefore: seenBeforeViewOf(api.seen_before),
     remediations: null, // the backend provides no proposal cards (no command, no blast radius)
     remediationState: toRemediationState(api.remediation),
-    shadow: shadowViewOf(api.shadow, api.correlation?.top_category ?? null),
+    reasoningRun: reasoningRunViewOf(
+      api.reasoning_run ?? api.shadow,
+      api.correlation?.top_category ?? null,
+    ),
   };
 }
 

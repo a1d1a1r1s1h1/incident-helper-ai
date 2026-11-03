@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import detailJson from "./fixtures/incident-detail.json";
-import shadowDetailJson from "./fixtures/incident-detail-shadow.json";
+import legacyRunDetailJson from "./fixtures/incident-detail-legacy-run.json";
 import aiDetailJson from "./fixtures/incident-detail-ai.json";
 import fallbackDetailJson from "./fixtures/incident-detail-fallback.json";
 import eventsJson from "./fixtures/incident-events.json";
@@ -224,8 +224,8 @@ describe("retrieval and the LLM when the AI left no run for this incident", () =
   });
 
   it("is overruled by a recorded run, which is drawn from its own fields", () => {
-    const run = graphSourceOf(incidentDetailSchema.parse(shadowDetailJson));
-    expect(run.shadow).toBeTruthy();
+    const run = graphSourceOf(incidentDetailSchema.parse(legacyRunDetailJson));
+    expect(run.reasoningRun).toBeTruthy();
     const g = buildPipelineGraph({
       ...run,
       diagnosis: diagnosisOf({ fallbackReason: "timeout", label: "rules (AI unavailable)" }),
@@ -467,9 +467,9 @@ describe("remediation as the backend reports it (read-only)", () => {
   });
 });
 
-describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
+describe("an AI run whose answer was not used as the diagnosis", () => {
   const run = {
-    mode: "shadow",
+    mode: "ai",
     configuration: "full",
     generated_at: "2026-10-21T21:00:00+00:00",
     duration_seconds: 31.4,
@@ -496,21 +496,21 @@ describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
     },
   };
   const parsedWith = (change: Record<string, unknown> = {}) =>
-    incidentDetailSchema.parse({ ...detailJson, shadow: { ...run, ...change } });
+    incidentDetailSchema.parse({ ...detailJson, reasoning_run: { ...run, ...change } });
   const graphWith = (change: Record<string, unknown> = {}) =>
     buildPipelineGraph(graphSourceOf(parsedWith(change)));
-  const NOTE = "shadow - not the diagnosis";
+  const NOTE = "answer not used as the diagnosis";
 
-  it("lights retrieval and the LLM from the run, and labels both shadow", () => {
+  it("lights retrieval and the LLM from the run, and labels both as not used", () => {
     const g = graphWith();
     expect(node(g, "rag")).toMatchObject({
       status: "complete",
-      shadow: true,
+      notUsed: true,
       lines: ["2 runbook chunks", "knowledge 1.0", NOTE],
     });
     expect(node(g, "llm_reasoning")).toMatchObject({
       status: "complete",
-      shadow: true,
+      notUsed: true,
       lines: [
         "selected Memory exhaustion (0.85)",
         "citations grounded",
@@ -529,11 +529,11 @@ describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
     expect(node(g, "diagnosis").lines).toContain("rules only - no LLM involved");
   });
 
-  it("never draws the wire out of a shadow stage into the diagnosis as live", () => {
+  it("never draws the wire out of a not-used stage into the diagnosis as live", () => {
     const g = graphWith();
     const live = (from: string, to: string) => wireIsLive(node(g, from), node(g, to));
     expect(live("llm_reasoning", "diagnosis")).toBe(false);
-    // Inside the shadow branch evidence did flow.
+    // Inside the not-used branch evidence did flow.
     expect(live("hypotheses", "rag")).toBe(true);
     expect(live("hypotheses", "llm_reasoning")).toBe(true);
     expect(live("rag", "llm_reasoning")).toBe(true);
@@ -541,7 +541,7 @@ describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
     expect(live("correlation", "hypotheses")).toBe(true);
   });
 
-  it("never makes a shadow stage the current one", () => {
+  it("never makes a not-used stage the current one", () => {
     expect(
       graphWith()
         .nodes.filter((n) => n.current)
@@ -582,18 +582,18 @@ describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
   });
 
   it("is not enabled when no run was recorded, whether null or absent", () => {
-    for (const shadow of [undefined, null]) {
-      const g = withSource({ shadow });
+    for (const reasoningRun of [undefined, null]) {
+      const g = withSource({ reasoningRun });
       for (const id of ["rag", "llm_reasoning"]) {
         expect(node(g, id).status, id).toBe("unavailable");
-        expect(node(g, id).shadow, id).toBeUndefined();
+        expect(node(g, id).notUsed, id).toBeUndefined();
       }
     }
   });
 
   it("carries the run on the incident view, next to what the rules concluded", () => {
     const view = toIncidentDetail(parsedWith(), events);
-    expect(view.shadow).toMatchObject({
+    expect(view.reasoningRun).toMatchObject({
       provider: "ollama",
       model: "qwen2.5:7b-instruct",
       selectedHypothesis: "memory_exhaustion",
@@ -604,34 +604,59 @@ describe("a shadow LLM run beside the pipeline (never the diagnosis)", () => {
     });
     // It is not the diagnosis.
     expect(view.aiExplanation).toBeNull();
-    expect(toIncidentDetail(detail, events).shadow).toBeNull();
+    expect(toIncidentDetail(detail, events).reasoningRun).toBeNull();
   });
 
   it("says whether the LLM agreed with the rules, and says nothing when one side named no cause", () => {
     const agrees = (change: Record<string, unknown>) =>
-      toIncidentDetail(parsedWith(change), events).shadow?.agreesWithRules;
+      toIncidentDetail(parsedWith(change), events).reasoningRun?.agreesWithRules;
     expect(agrees({ selected_hypothesis: "cpu_throttling" })).toBe(false);
     expect(agrees({ decision: "abstain", selected_hypothesis: null })).toBeNull();
     expect(agrees({ selected_hypothesis: null })).toBeNull();
   });
 
-  it("reads a run from the API and rejects one that is not a shadow run", () => {
+  it("reads a run from the API under its new name or its old one, and rejects one that is not a run", () => {
+    expect(incidentDetailSchema.safeParse({ ...detailJson, reasoning_run: run }).success).toBe(
+      true,
+    );
+    // Until every backend sends `reasoning_run`, the same run still arrives as `shadow`.
     expect(incidentDetailSchema.safeParse({ ...detailJson, shadow: run }).success).toBe(true);
-    expect(incidentDetailSchema.safeParse({ ...detailJson, shadow: null }).success).toBe(true);
+    expect(incidentDetailSchema.safeParse({ ...detailJson, reasoning_run: null }).success).toBe(
+      true,
+    );
     expect(
-      incidentDetailSchema.safeParse({ ...detailJson, shadow: { ...run, mode: "live" } }).success,
-    ).toBe(false);
-    expect(
-      incidentDetailSchema.safeParse({ ...detailJson, shadow: { ...run, grounded: "yes" } })
+      incidentDetailSchema.safeParse({ ...detailJson, reasoning_run: { ...run, mode: "live" } })
         .success,
     ).toBe(false);
+    expect(
+      incidentDetailSchema.safeParse({ ...detailJson, reasoning_run: { ...run, grounded: "yes" } })
+        .success,
+    ).toBe(false);
+  });
+
+  it("reads the run from either key, preferring the new one", () => {
+    const both = toIncidentDetail(
+      incidentDetailSchema.parse({
+        ...detailJson,
+        reasoning_run: { ...run, model: "new" },
+        shadow: { ...run, model: "old" },
+      }),
+      events,
+    );
+    expect(both.reasoningRun?.model).toBe("new");
+    const legacy = toIncidentDetail(
+      incidentDetailSchema.parse({ ...detailJson, shadow: run }),
+      events,
+    );
+    expect(legacy.reasoningRun?.provider).toBe(run.provider);
   });
 });
 
 // Recorded from the deployed backend on 2026-10-22: the TRIAL-0105 rehearsal incident, reasoned
-// about by qwen2.5:7b-instruct through the shadow worker. A real model answer, not a hand-built one.
-describe("a real shadow run, recorded from the deployed backend", () => {
-  const real = incidentDetailSchema.parse(shadowDetailJson);
+// about by qwen2.5:7b-instruct (then in the worker's shadow mode, since removed), recorded under the old key,
+// `shadow`. A real model answer, not a hand-built one.
+describe("a real reasoning run recorded under its old name, from the deployed backend", () => {
+  const real = incidentDetailSchema.parse(legacyRunDetailJson);
   const g = buildPipelineGraph(graphSourceOf(real));
 
   it("is accepted by the response schema, with the diagnosis still null", () => {
@@ -641,14 +666,14 @@ describe("a real shadow run, recorded from the deployed backend", () => {
   });
 
   it("lights retrieval and the LLM from what the model really recorded", () => {
-    expect(node(g, "rag")).toMatchObject({ status: "complete", shadow: true });
+    expect(node(g, "rag")).toMatchObject({ status: "complete", notUsed: true });
     expect(node(g, "rag").lines.slice(0, 2)).toEqual(["6 runbook chunks", "knowledge 2026.09.1"]);
-    expect(node(g, "llm_reasoning")).toMatchObject({ status: "complete", shadow: true });
+    expect(node(g, "llm_reasoning")).toMatchObject({ status: "complete", notUsed: true });
     expect(node(g, "llm_reasoning").lines).toEqual([
       "selected Memory exhaustion (0.80)",
       "grounding check failed",
       "ollama:qwen2.5:7b-instruct",
-      "shadow - not the diagnosis",
+      "answer not used as the diagnosis",
     ]);
   });
 
@@ -661,7 +686,7 @@ describe("a real shadow run, recorded from the deployed backend", () => {
   });
 
   it("agrees with the rules on the cause and leaves the rules' diagnosis alone", () => {
-    expect(toIncidentDetail(real, events).shadow?.agreesWithRules).toBe(true);
+    expect(toIncidentDetail(real, events).reasoningRun?.agreesWithRules).toBe(true);
     expect(node(g, "diagnosis").lines).toContain("rules only - no LLM involved");
     expect(g.nodes.filter((n) => n.current).map((n) => n.id)).not.toContain("llm_reasoning");
   });
@@ -751,7 +776,7 @@ describe("the diagnosis when the AI makes it", () => {
   it("LLM wire is live when the diagnosis is the AI's", () => {
     const g = buildPipelineGraph(aiSource);
     for (const id of ["rag", "llm_reasoning"]) {
-      expect(node(g, id).shadow, id).toBeUndefined();
+      expect(node(g, id).notUsed, id).toBeUndefined();
       expect(node(g, id).lines.at(-1), id).toBe("feeds the diagnosis");
     }
     expect(wireIsLive(node(g, "llm_reasoning"), node(g, "diagnosis"))).toBe(true);
@@ -763,16 +788,16 @@ describe("the diagnosis when the AI makes it", () => {
     expect(wireIsLive(node(abstained, "llm_reasoning"), node(abstained, "diagnosis"))).toBe(true);
   });
 
-  it("LLM wire stays dark in shadow mode, after a fallback and while the AI is still reasoning", () => {
-    const rulesOnly = buildPipelineGraph({ ...source, shadow: aiSource.shadow });
+  it("LLM wire stays dark when the run was not used: a rules diagnosis, a fallback, or an AI still reasoning", () => {
+    const rulesOnly = buildPipelineGraph({ ...source, reasoningRun: aiSource.reasoningRun });
     const fellBack = buildPipelineGraph(fallbackSource);
     const reasoning = buildPipelineGraph({
       ...aiSource,
       diagnosis: view({ state: "pending", category: null, label: "the AI is reasoning" }),
     });
     for (const g of [rulesOnly, fellBack, reasoning]) {
-      expect(node(g, "llm_reasoning").shadow).toBe(true);
-      expect(node(g, "llm_reasoning").lines.at(-1)).toBe("shadow - not the diagnosis");
+      expect(node(g, "llm_reasoning").notUsed).toBe(true);
+      expect(node(g, "llm_reasoning").lines.at(-1)).toBe("answer not used as the diagnosis");
       expect(wireIsLive(node(g, "llm_reasoning"), node(g, "diagnosis"))).toBe(false);
     }
   });

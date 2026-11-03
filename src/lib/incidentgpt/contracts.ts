@@ -187,9 +187,10 @@ export interface GraphNode {
   lines: string[];
   /** The furthest stage that actually produced something: where attention belongs. */
   current: boolean;
-  /** True for the retrieval and LLM stages when they show a shadow run: the model ran beside the
-   * pipeline and fed nothing downstream, so the wire out of it is never drawn as live. */
-  shadow?: boolean;
+  /** True for the retrieval and LLM stages when the run's answer was not used as the diagnosis (a
+   * fallback to the rules, or an AI still reasoning): nothing it produced went downstream, so the
+   * wire out of it is never drawn as live. */
+  notUsed?: boolean;
 }
 export interface PipelineGraph {
   nodes: GraphNode[];
@@ -238,11 +239,11 @@ export interface RemediationStageView {
 }
 
 /**
- * What an LLM said about an incident. Beside the pipeline (shadow) it is not the diagnosis: the
- * diagnosis is the rules', and this is shown only labelled, next to what the rules concluded. When
- * the AI made the diagnosis (ADR-010) this is the same run, and `DiagnosisView` says so.
+ * One AI reasoning run for an incident: what the model decided, whether its citations were grounded
+ * and what it retrieved. When the AI's answer became the diagnosis (ADR-010) `DiagnosisView` says so;
+ * when it did not (a fallback to the rules, or still reasoning) the run is shown labelled as not used.
  */
-export interface ShadowView {
+export interface ReasoningRunView {
   provider: string | null;
   model: string | null;
   promptVersion: string | null;
@@ -312,7 +313,7 @@ export interface IncidentDetail extends IncidentSummary {
   /** The incident's service and the services the backend resolved around it, with health from the
    * infrastructure view ("unknown" where it did not say). `null` when the incident has no service yet. */
   topology: TopologyGraph | null;
-  /** The AI's own rationale, when the AI made the diagnosis; `null` otherwise (never a shadow run's). */
+  /** The AI's own rationale, when the AI made the diagnosis; `null` otherwise (never a run that was not used). */
   aiExplanation?: string | null;
   /** What the diagnosis is and who made it; `null` when the backend does not say (an older one). */
   diagnosis: DiagnosisView | null;
@@ -324,11 +325,10 @@ export interface IncidentDetail extends IncidentSummary {
   /** What the backend console planned, allowed, approved, executed and verified: read-only.
    * `null` when the backend does not report it (an older one, or the demo incident). */
   remediationState: RemediationStageView[] | null;
-  /** The LLM run recorded for this incident. `null` when none was: the worker is off, has not
-   * reached the incident yet, or the backend does not report it. In shadow mode it is only ever a
-   * separate, labelled opinion; when the AI made the diagnosis (`diagnosis.source === "ai"`) the same
-   * run is the diagnosis, and `diagnosis` says so. */
-  shadow: ShadowView | null;
+  /** The AI reasoning run recorded for this incident. `null` when none was: the worker is off, has not
+   * reached the incident yet, or the backend does not report it. When the AI made the diagnosis
+   * (`diagnosis.source === "ai"`) this run is the diagnosis, and `diagnosis` says so. */
+  reasoningRun: ReasoningRunView | null;
 }
 
 /* ------------------------------------------------------------------------------------

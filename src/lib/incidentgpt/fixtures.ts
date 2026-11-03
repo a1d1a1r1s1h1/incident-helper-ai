@@ -387,7 +387,7 @@ const detail: IncidentDetail = {
   // invented for it.
   remediationState: null,
   // No LLM was run beside the demo incident; the demo does not invent one.
-  shadow: null,
+  reasoningRun: null,
 };
 
 /** The demo incident's recorded events, as the dashboard's activity feed shows them. */

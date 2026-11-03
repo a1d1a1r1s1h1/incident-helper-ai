@@ -336,14 +336,14 @@ describe("the investigation graph, moved with the cursor", () => {
       expect(stage("diagnosis").hasAttribute("data-selected")).toBe(true);
     });
 
-    it("says when a stage runs beside the pipeline", () => {
+    it("says when a stage's answer was not used as the diagnosis", () => {
       const shadowed: PipelineGraph = {
         ...graph,
-        nodes: graph.nodes.map((n) => (n.id === "metrics" ? { ...n, shadow: true } : n)),
+        nodes: graph.nodes.map((n) => (n.id === "metrics" ? { ...n, notUsed: true } : n)),
       };
       render(<PipelineGraphView graph={shadowed} />);
       fireEvent.click(stageButton(3));
-      expect(within(details()!).getByText(/beside the pipeline/)).toBeTruthy();
+      expect(within(details()!).getByText(/was not used as the diagnosis/)).toBeTruthy();
     });
 
     it("keeps the selection lit, and lets a hover take over while the pointer is on another stage", () => {

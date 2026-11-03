@@ -161,9 +161,9 @@ export const seenBeforeSchema = z.object({
   unavailable: z.string().nullable(),
 });
 
-// What an LLM said when it was run beside the pipeline (shadow). In `shadow` mode that is all it is; in `ai`
-// mode the same run may be the diagnosis, and `effective_diagnosis` says which.
-export const shadowRetrievalSchema = z.object({
+// One AI reasoning run. It may be the diagnosis or, after a fallback, only a record of what the AI said;
+// `effective_diagnosis` says which.
+export const reasoningRetrievalSchema = z.object({
   enabled: z.boolean(),
   error: z.boolean(),
   categories: z.array(z.string()),
@@ -171,8 +171,9 @@ export const shadowRetrievalSchema = z.object({
   knowledge_versions: z.array(z.string()),
 });
 
-export const shadowSchema = z.object({
-  mode: z.literal("shadow"),
+export const reasoningRunSchema = z.object({
+  // The backend labelled every run "shadow" until it dropped shadow mode; it now says "ai".
+  mode: z.enum(["ai", "shadow"]),
   configuration: z.string().nullable(),
   generated_at: z.string().nullable(),
   duration_seconds: z.number().nullable(),
@@ -190,7 +191,7 @@ export const shadowSchema = z.object({
   grounded: z.boolean().nullable(),
   grounding_problems: z.array(z.string()),
   evidence_calls: z.number().nullable(),
-  retrieval: shadowRetrievalSchema.nullable(),
+  retrieval: reasoningRetrievalSchema.nullable(),
 });
 
 export const incidentDetailSchema = z.object({
@@ -210,9 +211,10 @@ export const incidentDetailSchema = z.object({
   // Absent from a backend older than the remediation-state endpoint: the graph then shows
   // those five stages as unavailable instead of guessing.
   remediation: remediationSchema.nullish(),
-  // Absent from a backend older than shadow reasoning, null when none was recorded: the graph then
-  // shows retrieval and the LLM as not enabled.
-  shadow: shadowSchema.nullish(),
+  // The AI reasoning run: null when none was recorded (the graph then says why there is none). Newer
+  // backends send `reasoning_run`; until they all do, it still arrives under its old name, `shadow`.
+  reasoning_run: reasoningRunSchema.nullish(),
+  shadow: reasoningRunSchema.nullish(),
   snapshot: z
     .object({ evidence_snapshot_id: z.string(), snapshot_hash: z.string().nullable() })
     .nullable(),
