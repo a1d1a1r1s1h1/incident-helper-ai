@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Outlet, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Boxes, LayoutDashboard, LogOut, Menu, Plus, Server, Siren, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -39,9 +40,10 @@ export const clustersQuery = {
 
 export async function createThread(clusterId: string | null) {
   const { data: u } = await supabase.auth.getUser();
+  if (!u.user) throw new Error("Please sign in again to start a triage.");
   const { data, error } = await supabase
     .from("threads")
-    .insert({ user_id: u.user!.id, cluster_id: clusterId })
+    .insert({ user_id: u.user.id, cluster_id: clusterId })
     .select("id")
     .single();
   if (error) throw error;
@@ -57,6 +59,7 @@ function Layout() {
   const mode = useDataMode();
   const backend = useBackendStatus();
   const [navOpen, setNavOpen] = useState(false);
+  const [creatingThread, setCreatingThread] = useState(false);
   const threads = useQuery({ ...threadsQuery, enabled: !!user });
   const clusters = useQuery({ ...clustersQuery, enabled: !!user });
 
@@ -69,11 +72,26 @@ function Layout() {
   }
 
   async function newThread() {
-    const c = clusters.data?.[0];
-    if (!c) return navigate({ to: "/clusters" });
-    const id = await createThread(c.id);
-    await qc.invalidateQueries({ queryKey: ["threads"] });
-    navigate({ to: "/chat/$threadId", params: { threadId: id } });
+    if (creatingThread) return;
+    setCreatingThread(true);
+    try {
+      const availableClusters = await qc.fetchQuery(clustersQuery);
+      const c = availableClusters[0];
+      if (!c) {
+        toast.info("Add a cluster before starting a log triage.");
+        setNavOpen(false);
+        await navigate({ to: "/clusters" });
+        return;
+      }
+      const id = await createThread(c.id);
+      await qc.invalidateQueries({ queryKey: ["threads"] });
+      setNavOpen(false);
+      await navigate({ to: "/chat/$threadId", params: { threadId: id } });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not start a triage. Please try again.");
+    } finally {
+      setCreatingThread(false);
+    }
   }
 
   async function deleteThread(id: string) {
@@ -105,7 +123,7 @@ function Layout() {
           <span className="rounded bg-muted px-1.5 font-mono text-[9px] uppercase text-muted-foreground">Beta · standalone</span>
         </div>
         <div className="mt-2 px-3">
-          <Button onClick={newThread} size="sm" variant="secondary" className="w-full justify-start gap-2"><Plus className="size-4" />New triage</Button>
+          <Button onClick={newThread} disabled={creatingThread} aria-busy={creatingThread} size="sm" variant="secondary" className="w-full justify-start gap-2"><Plus className="size-4" />{creatingThread ? "Opening…" : "New triage"}</Button>
         </div>
         <nav className="mt-2 flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="Triages">
           {threads.data?.map((t) => (
