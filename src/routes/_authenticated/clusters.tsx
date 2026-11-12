@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Copy, FlaskConical, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { loadSampleIncident } from "@/lib/clusters.functions";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { clustersQuery, createThread } from "../_authenticated";
@@ -103,6 +104,8 @@ function ClustersPage() {
           <Button type="submit">Add cluster</Button>
         </form>
 
+        <HowTo />
+
         <div className="mt-8 space-y-6">
           {clusters.data?.map((c) => (
             <div key={c.id} className="hud-panel rounded-lg border bg-card p-5">
@@ -154,5 +157,120 @@ function Row({ label, value, onCopy }: { label: string; value: string; onCopy: (
         <Copy className="size-3.5" />
       </button>
     </div>
+  );
+}
+
+const STEPS = [
+  {
+    title: "Name the cluster",
+    body: "Type a name above (e.g. prod-eu-1) and click Add cluster. incidentGPT creates it and gives it its own ingest token.",
+  },
+  {
+    title: "Copy the URL and token",
+    body: "Both appear on the cluster card, with a copy button. The token is a password: anyone holding it can write logs into that cluster, so keep it out of git and out of browser code.",
+  },
+  {
+    title: "Point your log shipper at the URL",
+    body: "Send JSON or NDJSON lines with an Authorization: Bearer <token> header. Fluent Bit, Vector, Fluentd or a plain curl all work — snippets below.",
+  },
+  {
+    title: "Check the count, then triage",
+    body: "The log-line count on the card rises as lines arrive. Then open New triage and incidentGPT reads the logs shipped for that cluster. No cluster handy? Load sample incident writes synthetic logs so you can try it first.",
+  },
+];
+
+const FLUENT_BIT_HELP = `[OUTPUT]
+    Name            http
+    Match           kube.*
+    Host            <your-app-host>
+    Port            443
+    URI             /api/public/ingest
+    Format          json
+    tls             On
+    Header          Authorization Bearer <your-token>
+    json_date_key   date
+    json_date_format iso8601`;
+
+const CURL_HELP = `curl -X POST https://<your-app-host>/api/public/ingest \\
+  -H "Authorization: Bearer <your-token>" \\
+  -H "Content-Type: application/json" \\
+  -d '[{"log":"connection refused","kubernetes":{"namespace_name":"shop","pod_name":"api-1"}}]'`;
+
+const FIELDS = [
+  ["message", "log, message, msg or MESSAGE. A line with no message is dropped."],
+  ["namespace", "kubernetes.namespace_name (Fluent Bit), or namespace."],
+  ["pod", "kubernetes.pod_name, or pod."],
+  ["container", "kubernetes.container_name, or container."],
+  ["level", "level, severity or lvl. Without one it is read from the message (error, oomkilled, crashloopbackoff, timeout, refused…)."],
+  ["time", "date, timestamp, time, @timestamp or ts. Without one, now is used."],
+];
+
+function HowTo() {
+  return (
+    <section className="hud-panel mt-6 rounded-lg border bg-card">
+      <header className="border-b border-border px-4 py-2.5">
+        <h2 className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">How to connect a cluster</h2>
+      </header>
+      <ol className="grid gap-5 p-4 sm:grid-cols-2">
+        {STEPS.map((s, i) => (
+          <li key={s.title} className="flex gap-3">
+            <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded border border-primary/40 bg-primary/10 font-mono text-xs text-primary">{i + 1}</span>
+            <div className="min-w-0">
+              <h3 className="text-sm font-medium">{s.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{s.body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <Accordion type="multiple" className="border-t border-border px-4">
+        <AccordionItem value="fluentbit" className="border-0">
+          <AccordionTrigger className="py-3 text-sm hover:no-underline">Fluent Bit output (Kubernetes)</AccordionTrigger>
+          <AccordionContent className="pb-4">
+            <p className="mb-3 text-xs text-muted-foreground">
+              Put this in the output section of the Fluent Bit ConfigMap your DaemonSet uses, then roll the DaemonSet. Replace the host and token with the values on your cluster card.
+            </p>
+            <pre className="overflow-x-auto rounded-md bg-background p-3 font-mono text-xs">{FLUENT_BIT_HELP}</pre>
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="curl" className="border-0">
+          <AccordionTrigger className="py-3 text-sm hover:no-underline">curl one-liner (test it in 10 seconds)</AccordionTrigger>
+          <AccordionContent className="pb-4">
+            <p className="mb-3 text-xs text-muted-foreground">Run it from a terminal with the real host and token from your cluster card. The log-line count on the card should go up.</p>
+            <pre className="overflow-x-auto rounded-md bg-background p-3 font-mono text-xs">{CURL_HELP}</pre>
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="format" className="border-0">
+          <AccordionTrigger className="py-3 text-sm hover:no-underline">What the logs must look like</AccordionTrigger>
+          <AccordionContent className="pb-4">
+            <p className="mb-3 text-xs text-muted-foreground">
+              Send a JSON array, one JSON object per line (NDJSON), or {"{"}"logs": [...]{"}"}. Batches are capped at 5 MB and 5,000 lines; messages over 8,000 characters are trimmed.
+            </p>
+            <dl className="grid gap-2 sm:grid-cols-[9rem_1fr]">
+              {FIELDS.map(([f, d]) => (
+                <div key={f} className="contents">
+                  <dt className="font-mono text-xs text-primary">{f}</dt>
+                  <dd className="text-xs text-muted-foreground">{d}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Every level is stored. Only warn, error and fatal lines are indexed for semantic search, so triage can find them by meaning rather than by keyword.
+            </p>
+          </AccordionContent>
+        </AccordionItem>
+        <AccordionItem value="trouble" className="border-0">
+          <AccordionTrigger className="py-3 text-sm hover:no-underline">If nothing shows up</AccordionTrigger>
+          <AccordionContent className="pb-4">
+            <ul className="grid gap-2 text-xs text-muted-foreground">
+              <li><span className="font-mono text-foreground">401 Missing or invalid ingest token</span> — the header is missing, or the token isn't the 48-character value from the card.</li>
+              <li><span className="font-mono text-foreground">401 Unknown ingest token</span> — that token isn't registered. Copy it again from the cluster card.</li>
+              <li><span className="font-mono text-foreground">400 Body must be JSON or NDJSON</span> — every line must be valid JSON, or send one JSON array.</li>
+              <li><span className="font-mono text-foreground">413 Payload too large</span> — keep each request under 5 MB.</li>
+              <li><span className="font-mono text-foreground">{"{"}"inserted": 0{"}"}</span> — the lines arrived but none had a message field.</li>
+            </ul>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    </section>
   );
 }
