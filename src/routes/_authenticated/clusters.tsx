@@ -9,6 +9,7 @@ import { loadSampleIncident } from "@/lib/clusters.functions";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { clusterStatus } from "@/lib/cluster-status";
 import { clustersQuery, createThread } from "../_authenticated";
 
 export const Route = createFileRoute("/_authenticated/clusters")({
@@ -47,14 +48,18 @@ function ClustersPage() {
   const counts = useQuery({
     queryKey: ["log-counts"],
     queryFn: async () => {
-      const out: Record<string, number> = {};
-      for (const c of clusters.data ?? []) {
-        const { count } = await supabase.from("log_entries").select("id", { count: "exact", head: true }).eq("cluster_id", c.id);
-        out[c.id] = count ?? 0;
-      }
+      const out: Record<string, { count: number; lastTs: string | null }> = {};
+      await Promise.all((clusters.data ?? []).map(async (c) => {
+        const [{ count }, { data: newest }] = await Promise.all([
+          supabase.from("log_entries").select("id", { count: "exact", head: true }).eq("cluster_id", c.id),
+          supabase.from("log_entries").select("ts").eq("cluster_id", c.id).order("ts", { ascending: false }).limit(1),
+        ]);
+        out[c.id] = { count: count ?? 0, lastTs: newest?.[0]?.ts ?? null };
+      }));
       return out;
     },
     enabled: !!clusters.data,
+    refetchInterval: 15_000,
   });
   const [name, setName] = useState("");
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -111,8 +116,11 @@ function ClustersPage() {
             <div key={c.id} className="hud-panel rounded-lg border bg-card p-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="font-semibold">{c.name}</h2>
-                  <p className="font-mono text-xs text-muted-foreground">{counts.data?.[c.id] ?? "…"} log lines</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-semibold">{c.name}</h2>
+                    {counts.data?.[c.id] && <StatusBadge lastTs={counts.data[c.id]!.lastTs} />}
+                  </div>
+                  <p className="font-mono text-xs text-muted-foreground">{counts.data?.[c.id]?.count ?? "…"} log lines</p>
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" variant="secondary" disabled={loadingId === c.id} onClick={() => sample(c.id)}>
@@ -272,5 +280,20 @@ function HowTo() {
         </AccordionItem>
       </Accordion>
     </section>
+  );
+}
+
+function StatusBadge({ lastTs }: { lastTs: string | null }) {
+  const st = clusterStatus(lastTs);
+  const tone =
+    st.kind === "connected" ? "border-success/40 bg-success/10 text-success"
+    : st.kind === "waiting" ? "border-warning/40 bg-warning/10 text-warning"
+    : "border-border bg-muted text-muted-foreground";
+  const dot = st.kind === "connected" ? "bg-success" : st.kind === "waiting" ? "bg-warning" : "bg-muted-foreground";
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs ${tone}`}>
+      <span className={`size-2 rounded-full ${dot}`} aria-hidden />
+      {st.label}
+    </span>
   );
 }
