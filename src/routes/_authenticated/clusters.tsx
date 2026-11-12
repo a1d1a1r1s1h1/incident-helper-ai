@@ -222,7 +222,7 @@ function HowTo() {
           </li>
         ))}
       </ol>
-      <Accordion type="single" collapsible className="border-t border-border px-4">
+      <Accordion type="multiple" className="border-t border-border px-4">
         <AccordionItem value="fluentbit" className="border-0">
           <AccordionTrigger className="py-3 text-sm hover:no-underline">Fluent Bit output (Kubernetes)</AccordionTrigger>
           <AccordionContent className="pb-4">
