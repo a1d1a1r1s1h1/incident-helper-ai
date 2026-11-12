@@ -118,7 +118,7 @@ function ClustersPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-semibold">{c.name}</h2>
-                    {counts.data?.[c.id] && <StatusBadge lastTs={counts.data[c.id].lastTs} />}
+                    {counts.data?.[c.id] && <StatusBadge lastTs={counts.data[c.id]!.lastTs} />}
                   </div>
                   <p className="font-mono text-xs text-muted-foreground">{counts.data?.[c.id]?.count ?? "…"} log lines</p>
                 </div>
