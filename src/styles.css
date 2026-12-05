@@ -411,3 +411,98 @@
     transform: translate3d(18px, -24px, 0);
   }
 }
+
+@utility landing-platform-card {
+  &:hover,
+  &:focus-within {
+    box-shadow: 0 18px 48px -28px oklch(0.853 0.135 210 / 0.55);
+  }
+}
+
+@utility landing-icon-draw {
+  stroke-dasharray: 36;
+  animation: landing-icon-trace 2.8s ease-in-out -1.6s infinite;
+  animation-play-state: paused;
+}
+
+@utility landing-icon-scan {
+  position: absolute;
+  inset-inline: 5px;
+  top: 6px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  box-shadow: 0 0 8px var(--primary);
+  animation: landing-icon-scanning 2.4s ease-in-out infinite;
+  animation-play-state: paused;
+}
+
+@utility landing-tab-progress {
+  animation: landing-tab-progress 7s linear both;
+}
+
+@utility landing-workflow-node {
+  width: 100%;
+  @media (min-width: 1024px) {
+    position: absolute;
+    left: var(--node-x);
+    top: var(--node-y);
+    width: var(--node-w);
+    height: var(--node-h);
+  }
+}
+
+@utility landing-workflow-position {
+  @media (min-width: 1024px) {
+    left: var(--node-x);
+    top: var(--node-y);
+    width: var(--node-w);
+    height: var(--node-h);
+  }
+}
+
+@utility landing-architecture-dash {
+  background-image: linear-gradient(to bottom, var(--primary) 45%, transparent 45%);
+  background-size: 1px 8px;
+  animation: landing-architecture-flow 1.4s linear infinite;
+}
+
+@keyframes landing-icon-trace {
+  0%,
+  20% {
+    stroke-dashoffset: 36;
+  }
+  60%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes landing-icon-scanning {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  20%,
+  80% {
+    opacity: 0.8;
+  }
+  50% {
+    transform: translateY(32px);
+  }
+}
+
+@keyframes landing-tab-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes landing-architecture-flow {
+  to {
+    background-position-y: 16px;
+  }
+}

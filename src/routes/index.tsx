@@ -1,8 +1,16 @@
+import { lazy } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { ArchitectureSection } from "@/components/landing/architecture-section";
 import { CredibilitySection } from "@/components/landing/credibility-strip";
 import { Hero } from "@/components/landing/hero";
+import { LazySection } from "@/components/landing/lazy-section";
+import { PlatformSection } from "@/components/landing/platform-section";
 import { SiteFooter } from "@/components/landing/site-footer";
 import { SiteHeader } from "@/components/landing/site-header";
+
+const WorkflowSection = lazy(() =>
+  import("@/components/landing/workflow-section").then((module) => ({ default: module.WorkflowSection })),
+);
 
 const title = "IncidentGPT: AI-assisted incident intelligence for cloud-native infrastructure";
 const description = "IncidentGPT unifies metrics, logs, traces and Kubernetes events to deliver evidence-backed incident diagnosis and controlled, human-authorized remediation.";
@@ -34,6 +42,11 @@ function Index() {
       <main id="main-content">
         <Hero />
         <CredibilitySection />
+        <PlatformSection />
+        <LazySection as="section" id="workflow" aria-labelledby="workflow-title" className="relative scroll-mt-24" placeholderHeight={1050}>
+          <WorkflowSection />
+        </LazySection>
+        <ArchitectureSection />
       </main>
       <SiteFooter />
     </div>

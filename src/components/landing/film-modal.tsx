@@ -38,8 +38,12 @@ export function FilmModal({ open, onOpenChange, returnFocusTo }: FilmModalProps)
 
     event.preventDefault();
     if (key === " " || key === "k") {
-      if (video.paused) void video.play().catch(() => setHasError(true));
-      else video.pause();
+      if (video.paused) {
+        void video.play().catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === "AbortError") return;
+          setHasError(true);
+        });
+      } else video.pause();
     } else if (key === "arrowleft" || key === "arrowright") {
       const end = Number.isFinite(video.duration) ? video.duration : Number.POSITIVE_INFINITY;
       video.currentTime = Math.max(0, Math.min(end, video.currentTime + (key === "arrowleft" ? -5 : 5)));
@@ -105,12 +109,11 @@ export function FilmModal({ open, onOpenChange, returnFocusTo }: FilmModalProps)
               playsInline
               preload="none"
               poster={filmPoster}
+              src={PRODUCT_FILM.src}
               tabIndex={0}
               className="aspect-video w-full rounded-lg bg-black"
               onError={() => setHasError(true)}
-            >
-              <source src={PRODUCT_FILM.src} type="video/mp4" />
-            </video>
+            />
           )}
 
           <p className="hidden px-2 pb-1 pt-4 text-center font-mono text-[10px] leading-relaxed text-muted-foreground sm:block">

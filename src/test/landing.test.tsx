@@ -101,7 +101,8 @@ describe("the public landing page", () => {
     expect(video).toHaveAttribute("controls");
     expect(video).toHaveAttribute("preload", "none");
     expect(video).not.toHaveAttribute("autoplay");
-    expect(video?.querySelector("source")).toHaveAttribute("src", mediaState.src);
+    expect(video).toHaveAttribute("src", mediaState.src);
+    expect(video?.querySelector("source")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Close film" }));
     expect(pause).toHaveBeenCalled();

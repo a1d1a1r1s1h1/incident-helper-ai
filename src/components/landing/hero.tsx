@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { PRODUCT_FILM } from "@/lib/media";
 import { AmbientBackground } from "./ambient-background";
 import { FilmPreview } from "./film-preview";
-import { Reveal } from "./reveal";
 
 const FilmModal = lazy(() => import("./film-modal").then((module) => ({ default: module.FilmModal })));
 
@@ -24,7 +23,7 @@ export function Hero() {
     <section className="relative isolate flex min-h-[calc(100svh-4.5rem)] items-center overflow-hidden py-16 sm:py-20 lg:py-24">
       <AmbientBackground />
       <div className="relative mx-auto grid w-full max-w-7xl min-w-0 items-center gap-12 px-4 sm:px-6 lg:grid-cols-[48fr_52fr] lg:gap-14 lg:px-8">
-        <Reveal className="min-w-0">
+        <div className="min-w-0">
           <div className="flex items-center gap-2.5 font-mono text-[10px] uppercase tracking-[0.2em] text-primary sm:text-xs">
             <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
             <span>AI-assisted incident intelligence</span>
@@ -48,11 +47,11 @@ export function Hero() {
           <p className="mt-5 font-mono text-[10px] leading-5 text-muted-foreground sm:text-xs">
             Official product film · {PRODUCT_FILM.durationLabel} · {PRODUCT_FILM.qualityLabel} · {PRODUCT_FILM.frameRateLabel}
           </p>
-        </Reveal>
+        </div>
 
-        <Reveal className="min-w-0 lg:pl-2">
+        <div className="min-w-0 lg:pl-2">
           <FilmPreview onOpen={openFilm} />
-        </Reveal>
+        </div>
       </div>
 
       {hasOpenedFilm && (
