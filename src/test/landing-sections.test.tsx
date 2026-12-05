@@ -10,14 +10,20 @@ class ImmediateIntersectionObserver {
   }
 
   observe(target: Element) {
-    queueMicrotask(() => this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+    queueMicrotask(() =>
+      this.callback(
+        [{ isIntersecting: true, target } as IntersectionObserverEntry],
+        this as unknown as IntersectionObserver,
+      ),
+    );
   }
 
   unobserve() {}
   disconnect() {}
 }
 
-globalThis.IntersectionObserver = ImmediateIntersectionObserver as unknown as typeof IntersectionObserver;
+globalThis.IntersectionObserver =
+  ImmediateIntersectionObserver as unknown as typeof IntersectionObserver;
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
@@ -26,7 +32,8 @@ vi.mock("@tanstack/react-router", () => ({
 
 async function renderLanding() {
   const module = await import("@/routes/index");
-  const Page = (module.Route as unknown as { options: { component: ComponentType } }).options.component;
+  const Page = (module.Route as unknown as { options: { component: ComponentType } }).options
+    .component;
   const result = render(<Page />);
   await screen.findByRole("heading", { name: "How an incident moves through IncidentGPT" });
   await screen.findByRole("heading", { name: "See a real investigation" });
@@ -50,13 +57,20 @@ describe("the landing platform sections", () => {
     for (const [id, heading] of sections) {
       const section = container.querySelector(`section#${id}`);
       expect(section).toBeInTheDocument();
-      expect(within(section as HTMLElement).getByRole("heading", { level: 2, name: heading })).toBeInTheDocument();
+      expect(
+        within(section as HTMLElement).getByRole("heading", { level: 2, name: heading }),
+      ).toBeInTheDocument();
     }
   });
 
   it("renders the four platform capabilities", async () => {
     await renderLanding();
-    for (const title of ["Real-time observability", "Intelligent telemetry correlation", "Evidence-grounded AI diagnosis", "Controlled remediation"]) {
+    for (const title of [
+      "Real-time observability",
+      "Intelligent telemetry correlation",
+      "Evidence-grounded AI diagnosis",
+      "Controlled remediation",
+    ]) {
       expect(screen.getByRole("heading", { level: 3, name: title })).toBeInTheDocument();
     }
   });
@@ -64,13 +78,30 @@ describe("the landing platform sections", () => {
   it("lists eight workflow nodes in order and shows the selected stage detail", async () => {
     const { container } = await renderLanding();
     const buttons = Array.from(container.querySelectorAll<HTMLElement>("[data-workflow-node]"));
-    const titles = ["Detect", "Build Context", "Correlate", "Diagnose", "Recommend", "Approve", "Remediate", "Verify"];
+    const titles = [
+      "Detect",
+      "Build Context",
+      "Correlate",
+      "Diagnose",
+      "Recommend",
+      "Approve",
+      "Remediate",
+      "Verify",
+    ];
     expect(buttons).toHaveLength(8);
-    titles.forEach((title, index) => expect(within(buttons[index]!).getByText(title)).toBeInTheDocument());
+    titles.forEach((title, index) =>
+      expect(within(buttons[index]!).getByText(title)).toBeInTheDocument(),
+    );
 
-    expect(screen.getByText("Explanatory illustration of the pipeline stages. Not live data.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Explanatory illustration of the pipeline stages. Not live data."),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Approve Human decision/ }));
-    expect(screen.getByText("The plan must pass a fail-closed policy check, and then a person approves or rejects it. Nothing is applied on its own.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The plan must pass a fail-closed policy check, and then a person approves or rejects it. Nothing is applied on its own.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText("An approval decision")).toBeInTheDocument();
   });
 
@@ -80,13 +111,25 @@ describe("the landing platform sections", () => {
     expect(tabs).toHaveLength(4);
     fireEvent.click(tabs[2]!);
     expect(tabs[2]).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByAltText("Investigation graph: hypotheses and retrieved runbook passages feed language model reasoning, then a diagnosis and a remediation plan")).toBeInTheDocument();
-    expect(screen.getByText("Real captures from the IncidentGPT console on a test cluster. The faults were injected on purpose.")).toBeInTheDocument();
+    expect(
+      await screen.findByAltText(
+        "Investigation graph: hypotheses and retrieved runbook passages feed language model reasoning, then a diagnosis and a remediation plan",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Real captures from the IncidentGPT console on a test cluster. The faults were injected on purpose.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("still has no cluster or chat links", async () => {
     const { container } = await renderLanding();
-    const hrefs = Array.from(container.querySelectorAll("a")).map((link) => link.getAttribute("href"));
-    expect(hrefs.some((href) => href?.startsWith("/clusters") || href?.startsWith("/chat"))).toBe(false);
+    const hrefs = Array.from(container.querySelectorAll("a")).map((link) =>
+      link.getAttribute("href"),
+    );
+    expect(hrefs.some((href) => href?.startsWith("/clusters") || href?.startsWith("/chat"))).toBe(
+      false,
+    );
   });
 });
