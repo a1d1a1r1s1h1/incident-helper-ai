@@ -88,7 +88,7 @@ export function FilmModal({ open, onOpenChange, returnFocusTo }: FilmModalProps)
           </DialogPrimitive.Close>
 
           {!hasProductFilm() ? (
-            <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black">
+            <div className="relative aspect-video max-h-[calc(92dvh-5.5rem)] w-full overflow-hidden rounded-lg bg-black">
               <img src={filmPoster} width={1280} height={720} alt="IncidentGPT product film poster" className="h-full w-full object-cover opacity-60" />
               <p role="status" className="absolute inset-0 grid place-items-center p-8 text-center text-sm text-foreground sm:text-base">
                 The film is being published. Please check back shortly.
@@ -111,7 +111,7 @@ export function FilmModal({ open, onOpenChange, returnFocusTo }: FilmModalProps)
               poster={filmPoster}
               src={PRODUCT_FILM.src}
               tabIndex={0}
-              className="aspect-video w-full rounded-lg bg-black"
+              className="aspect-video max-h-[calc(92dvh-5.5rem)] w-full rounded-lg bg-black"
               onError={() => setHasError(true)}
             />
           )}

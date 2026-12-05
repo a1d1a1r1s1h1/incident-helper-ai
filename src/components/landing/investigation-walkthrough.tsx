@@ -105,7 +105,7 @@ export function InvestigationWalkthrough() {
           <div className="max-w-3xl">
             <h3 className="landing-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">See a real investigation</h3>
             <p className="mt-3 font-mono text-[11px] leading-6 text-muted-foreground sm:text-xs">
-              Real captures from the IncidentGPT console during evaluation runs on a test cluster. The faults were injected on purpose.
+              Real captures from the IncidentGPT console on a test cluster. The faults were injected on purpose.
             </p>
           </div>
           <Button

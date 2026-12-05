@@ -21,7 +21,7 @@ export function FilmPreview({ onOpen }: { onOpen: (event: MouseEvent<HTMLButtonE
         className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03] group-focus-visible:scale-[1.03] motion-reduce:transform-none"
       />
 
-      <span className="absolute left-3 top-3 rounded-full border border-white/10 bg-background/65 px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.16em] text-foreground backdrop-blur-md sm:left-4 sm:top-4 sm:text-[10px]">
+      <span className="absolute left-3 top-3 hidden rounded-full border border-white/10 bg-background/65 px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.16em] text-foreground backdrop-blur-md sm:left-4 sm:top-4 sm:inline-flex sm:text-[10px]">
         Official Product Film
       </span>
 

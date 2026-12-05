@@ -78,6 +78,13 @@ describe("the public research evaluation", () => {
     const unknownRows = within(table).getAllByRole("row", { name: /Unknown fault, a DNS partition \(8 trials\)/ });
     expect(unknownRows).toHaveLength(1);
     expect(unknownRows[0]).toHaveTextContent("0 of 8");
+    const resultCells = within(table).getAllByRole("cell");
+    expect(resultCells).toHaveLength(6);
+    expect(resultCells.map((cell) => cell.getAttribute("data-label"))).toEqual([
+      "Full pipeline", "Rules engine alone",
+      "Full pipeline", "Rules engine alone",
+      "Full pipeline", "Rules engine alone",
+    ]);
   });
 
   it("states the AI comparison exactly and lists all six limitations", async () => {

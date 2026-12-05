@@ -20,7 +20,7 @@ export function Hero() {
   };
 
   return (
-    <section className="relative isolate flex min-h-[calc(100svh-4.5rem)] items-center overflow-hidden py-16 sm:py-20 lg:py-24">
+    <section className="relative isolate flex min-h-[calc(100svh-4.5rem)] items-center overflow-hidden py-16 sm:py-20 lg:py-10">
       <AmbientBackground />
       <div className="relative mx-auto grid w-full max-w-7xl min-w-0 items-center gap-12 px-4 sm:px-6 lg:grid-cols-[48fr_52fr] lg:gap-14 lg:px-8">
         <div className="min-w-0">
@@ -28,14 +28,14 @@ export function Hero() {
             <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden="true" />
             <span>AI-assisted incident intelligence</span>
           </div>
-          <h1 className="landing-display mt-6 text-balance text-[clamp(2.25rem,5vw,4.25rem)] font-semibold leading-[1.05] tracking-tight text-foreground">
+          <h1 className="landing-display mt-6 text-balance text-[clamp(2.25rem,min(5vw,7.5vh),4.25rem)] font-semibold leading-[1.05] tracking-tight text-foreground">
             <span className="block">From signal to root cause.</span>
             <span className="mt-2 block text-primary">From incident to recovery.</span>
           </h1>
-          <p className="mt-7 max-w-xl text-base leading-8 text-muted-foreground md:text-lg md:leading-8">
+          <p className="mt-7 max-w-xl text-base leading-8 text-muted-foreground md:text-lg md:leading-8 lg:mt-5">
             IncidentGPT unifies metrics, logs, traces, and Kubernetes events to deliver evidence-backed incident diagnosis and controlled, human-authorized remediation for cloud-native infrastructure.
           </p>
-          <div className="mt-9 flex flex-col gap-3 min-[400px]:flex-row">
+          <div className="mt-9 flex flex-col gap-3 min-[400px]:flex-row lg:mt-6">
             <Button size="lg" className="min-h-11 w-full shadow-glow min-[400px]:w-auto" onClick={openFilm}>
               <Play className="fill-current" aria-hidden="true" />
               Watch Product Film

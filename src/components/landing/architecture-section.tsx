@@ -8,7 +8,7 @@ const layers = [
   {
     icon: Braces,
     title: "IncidentGPT backend",
-    text: "A Python FastAPI service: incident watcher, context builder, correlation engine (deterministic rules), runbook retrieval (RAG on pgvector), language-model reasoning and a policy check.",
+    text: "A Python FastAPI service: incident watcher, context builder, correlation engine (deterministic rules), runbook retrieval (RAG), language-model reasoning and a policy check.",
   },
   { icon: MonitorCheck, title: "Operator console", text: "This web app: evidence, diagnosis and approvals for a signed-in operator." },
 ] as const;

@@ -81,6 +81,7 @@ describe("the landing platform sections", () => {
     fireEvent.click(tabs[2]!);
     expect(tabs[2]).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByAltText("Investigation graph: hypotheses and retrieved runbook passages feed language model reasoning, then a diagnosis and a remediation plan")).toBeInTheDocument();
+    expect(screen.getByText("Real captures from the IncidentGPT console on a test cluster. The faults were injected on purpose.")).toBeInTheDocument();
   });
 
   it("still has no cluster or chat links", async () => {

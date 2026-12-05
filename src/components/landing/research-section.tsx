@@ -81,9 +81,13 @@ function DevelopmentBar({ result }: { result: DevelopmentResult }) {
   );
 }
 
-function ResultCell({ value }: { value: HeldOutValue }) {
+function ResultCell({ label, value }: { label: string; value: HeldOutValue }) {
   return (
-    <td className="min-w-52 p-4 align-top sm:p-5">
+    <td
+      role="cell"
+      data-label={label}
+      className="block min-w-0 border-t border-white/10 p-4 align-top before:mb-2 before:block before:font-mono before:text-[10px] before:font-medium before:uppercase before:tracking-[0.12em] before:text-muted-foreground before:content-[attr(data-label)] sm:p-5 md:table-cell md:min-w-52 md:border-t-0 md:before:content-none"
+    >
       <p className="text-sm font-semibold text-foreground">
         {value.fraction}
         {value.percentLabel ? <span className="font-normal text-muted-foreground"> ({value.percentLabel})</span> : null}
@@ -160,22 +164,22 @@ export function ResearchSection() {
             </div>
             <p className="mt-5 text-sm leading-7 text-muted-foreground">{HELD_OUT_EXCLUSIONS}</p>
 
-            <div className="mt-8 overflow-x-auto rounded-xl border border-primary/15 bg-background/55">
-              <table className="w-full min-w-[780px] border-collapse text-left">
-                <caption className="px-4 pb-2 pt-4 text-sm font-medium text-foreground sm:px-5">Held-out results, 71 counted trials</caption>
-                <thead>
-                  <tr className="border-b border-primary/15">
-                    <th scope="col" className="p-4 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:p-5">Question</th>
-                    <th scope="col" className="p-4 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:p-5">Full pipeline</th>
-                    <th scope="col" className="p-4 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:p-5">Rules engine alone</th>
+            <div className="mt-8 rounded-xl border border-primary/15 bg-background/55 md:overflow-x-auto">
+              <table role="table" aria-label="Held-out results, 71 counted trials" className="block w-full min-w-0 border-collapse text-left md:table md:min-w-[780px]">
+                <caption className="block px-4 pb-4 pt-4 text-sm font-medium text-foreground sm:px-5 md:table-caption md:pb-2">Held-out results, 71 counted trials</caption>
+                <thead role="rowgroup" className="max-md:sr-only">
+                  <tr role="row" className="border-b border-primary/15">
+                    <th role="columnheader" scope="col" className="p-4 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:p-5">Question</th>
+                    <th role="columnheader" scope="col" className="p-4 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:p-5">Full pipeline</th>
+                    <th role="columnheader" scope="col" className="p-4 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground sm:p-5">Rules engine alone</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup" className="block md:table-row-group">
                   {HELD_OUT_RESULTS.map((row) => (
-                    <tr key={row.question} className="border-b border-white/10 last:border-b-0">
-                      <th scope="row" className="min-w-72 p-4 align-top text-sm font-normal leading-6 text-foreground sm:p-5">{row.question}</th>
-                      <ResultCell value={row.fullPipeline} />
-                      <ResultCell value={row.rulesOnly} />
+                    <tr role="row" key={row.question} className="block border-b border-white/10 last:border-b-0 md:table-row">
+                      <th role="rowheader" scope="row" className="block min-w-0 p-4 align-top text-base font-semibold leading-6 text-foreground sm:p-5 md:table-cell md:min-w-72 md:text-sm md:font-normal">{row.question}</th>
+                      <ResultCell label="Full pipeline" value={row.fullPipeline} />
+                      <ResultCell label="Rules engine alone" value={row.rulesOnly} />
                     </tr>
                   ))}
                 </tbody>
