@@ -17,7 +17,9 @@ vi.mock("@/lib/media", async (importOriginal) => {
     ...actual,
     PRODUCT_FILM: {
       ...actual.PRODUCT_FILM,
-      get src() { return mediaState.src; },
+      get src() {
+        return mediaState.src;
+      },
     },
     hasProductFilm: () => mediaState.available,
   };
@@ -39,7 +41,9 @@ async function renderLanding() {
 }
 
 const openThumbnail = async () => {
-  fireEvent.click(screen.getByRole("button", { name: "Play the IncidentGPT product film, 4 minutes 53 seconds" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Play the IncidentGPT product film, 4 minutes 53 seconds" }),
+  );
   return screen.findByRole("dialog");
 };
 
@@ -57,9 +61,16 @@ describe("the public landing page", () => {
   it("renders the product story, navigation, sign-in and film action", async () => {
     await renderLanding();
 
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("From signal to root cause.From incident to recovery.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "From signal to root cause.From incident to recovery.",
+    );
     const nav = screen.getByRole("navigation", { name: "Primary" });
-    for (const [name, href] of [["Platform", "#platform"], ["Workflow", "#workflow"], ["Architecture", "#architecture"], ["Research", "#research"]] as const) {
+    for (const [name, href] of [
+      ["Platform", "#platform"],
+      ["Workflow", "#workflow"],
+      ["Architecture", "#architecture"],
+      ["Research", "#research"],
+    ] as const) {
       expect(within(nav).getByRole("link", { name })).toHaveAttribute("href", href);
     }
     expect(screen.getAllByRole("link", { name: "Sign In" })[0]).toHaveAttribute("href", "/auth");
@@ -68,23 +79,36 @@ describe("the public landing page", () => {
 
   it("renders the four verified credibility items", async () => {
     await renderLanding();
-    for (const label of ["72 pre-registered trials", "Multi-signal correlation", "Kubernetes-native", "Human in the loop"]) {
+    for (const label of [
+      "72 pre-registered trials",
+      "Multi-signal correlation",
+      "Kubernetes-native",
+      "Human in the loop",
+    ]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
-    expect(screen.getByText("71 counted live trials; design fixed before the first run")).toBeInTheDocument();
+    expect(
+      screen.getByText("71 counted live trials; design fixed before the first run"),
+    ).toBeInTheDocument();
   });
 
   it("has no console, cluster or chat links and renders no video in the thumbnail", async () => {
     const { container } = await renderLanding();
-    const hrefs = Array.from(container.querySelectorAll("a")).map((link) => link.getAttribute("href"));
-    expect(hrefs.some((href) => href?.startsWith("/clusters") || href?.startsWith("/chat"))).toBe(false);
+    const hrefs = Array.from(container.querySelectorAll("a")).map((link) =>
+      link.getAttribute("href"),
+    );
+    expect(hrefs.some((href) => href?.startsWith("/clusters") || href?.startsWith("/chat"))).toBe(
+      false,
+    );
     expect(container.querySelector("video")).not.toBeInTheDocument();
   });
 
   it("opens an honest publishing state while the film URL is unset, then closes with Escape", async () => {
     await renderLanding();
     await openThumbnail();
-    expect(screen.getByRole("status")).toHaveTextContent("The film is being published. Please check back shortly.");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The film is being published. Please check back shortly.",
+    );
     expect(document.querySelector("video")).not.toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

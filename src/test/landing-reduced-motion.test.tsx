@@ -10,14 +10,20 @@ class ImmediateIntersectionObserver {
   }
 
   observe(target: Element) {
-    queueMicrotask(() => this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+    queueMicrotask(() =>
+      this.callback(
+        [{ isIntersecting: true, target } as IntersectionObserverEntry],
+        this as unknown as IntersectionObserver,
+      ),
+    );
   }
 
   unobserve() {}
   disconnect() {}
 }
 
-globalThis.IntersectionObserver = ImmediateIntersectionObserver as unknown as typeof IntersectionObserver;
+globalThis.IntersectionObserver =
+  ImmediateIntersectionObserver as unknown as typeof IntersectionObserver;
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
@@ -42,7 +48,8 @@ it("never starts walkthrough auto-advance when reduced motion is requested", asy
   }));
   const interval = vi.spyOn(window, "setInterval");
   const module = await import("@/routes/index");
-  const Page = (module.Route as unknown as { options: { component: ComponentType } }).options.component;
+  const Page = (module.Route as unknown as { options: { component: ComponentType } }).options
+    .component;
   render(<Page />);
   await screen.findByRole("heading", { name: "See a real investigation" });
 
