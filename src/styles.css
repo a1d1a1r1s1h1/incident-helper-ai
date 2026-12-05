@@ -182,9 +182,13 @@
     pointer-events: none;
     background: repeating-linear-gradient(
       0deg,
-      oklch(0.9 0.05 215 / 0.028) 0 1px,
+      oklch(0.9 0.05 215 / 0.012) 0 1px,
       transparent 1px 3px
     );
+  }
+
+  body:has([data-public-landing])::after {
+    display: none;
   }
 
   ::selection {
@@ -330,5 +334,80 @@
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@utility landing-display {
+  font-family: "Space Grotesk", var(--app-font-sans);
+}
+
+@utility landing-reveal {
+  @media (prefers-reduced-motion: reduce) {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+@utility landing-dot-grid {
+  background-image: radial-gradient(oklch(0.853 0.135 210 / 0.18) 0.75px, transparent 0.75px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse at center, black 10%, transparent 72%);
+}
+
+@utility landing-film-glow {
+  box-shadow:
+    0 0 0 1px oklch(0.853 0.135 210 / 0.04),
+    0 24px 80px -24px oklch(0.853 0.135 210 / 0.24);
+}
+
+@utility landing-film-glow-hover {
+  box-shadow:
+    0 0 0 1px oklch(0.853 0.135 210 / 0.1),
+    0 24px 90px -20px oklch(0.853 0.135 210 / 0.4);
+}
+
+@utility landing-poster-scrim {
+  background: linear-gradient(to top, oklch(0.115 0.017 263.8 / 0.9), transparent);
+}
+
+@utility landing-play-ring {
+  animation: landing-play-pulse 2.8s ease-out infinite;
+}
+
+@utility landing-data-particle {
+  animation: landing-data-drift 12s ease-in-out infinite;
+}
+
+@utility landing-footer-line {
+  background: linear-gradient(90deg, transparent, oklch(0.853 0.135 210 / 0.65), transparent);
+}
+
+@keyframes landing-play-pulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes landing-data-drift {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.65;
+    transform: translate3d(18px, -24px, 0);
   }
 }
