@@ -208,3 +208,11 @@ lets them use Gemini Flash anyway: it forwards a chat-completions request to the
 The project follows `main` (the owner switched Lovable to it on 2026-10-20). Lovable's edits commit there;
 Claude Code works on its own branches and merges by pull request, so keep edits small and never rewrite
 history. Lovable is active for presentation work within the ownership rules above.
+
+## Public landing page
+- The `/` page is public and has no admin, cluster or chat links; Sign In goes to `/auth`.
+- The film URL lives only in `src/lib/media.ts`; the MP4 is never committed or bundled.
+- Research figures live in `src/components/landing/research-data.ts` and come from the held-out results report and offline replay write-up.
+- Update research figures only in that data file and never invent, round or extrapolate numbers.
+- The development set must always be labelled as not held-out performance.
+- Scanlines are off on the landing page through `data-public-landing`.

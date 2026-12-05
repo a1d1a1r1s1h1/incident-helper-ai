@@ -11,6 +11,9 @@ import { SiteHeader } from "@/components/landing/site-header";
 const WorkflowSection = lazy(() =>
   import("@/components/landing/workflow-section").then((module) => ({ default: module.WorkflowSection })),
 );
+const ResearchSection = lazy(() =>
+  import("@/components/landing/research-section").then((module) => ({ default: module.ResearchSection })),
+);
 
 const title = "IncidentGPT: AI-assisted incident intelligence for cloud-native infrastructure";
 const description = "IncidentGPT unifies metrics, logs, traces and Kubernetes events to deliver evidence-backed incident diagnosis and controlled, human-authorized remediation.";
@@ -39,7 +42,7 @@ function Index() {
         Skip to content
       </a>
       <SiteHeader />
-      <main id="main-content">
+      <main id="main-content" tabIndex={-1}>
         <Hero />
         <CredibilitySection />
         <PlatformSection />
@@ -47,6 +50,9 @@ function Index() {
           <WorkflowSection />
         </LazySection>
         <ArchitectureSection />
+        <LazySection as="section" id="research" aria-labelledby="research-title" className="relative scroll-mt-24" placeholderHeight={3600}>
+          <ResearchSection />
+        </LazySection>
       </main>
       <SiteFooter />
     </div>
