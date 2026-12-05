@@ -140,4 +140,13 @@ describe("the product film URL", () => {
     expect(PRODUCT_FILM.src === "" || PRODUCT_FILM.src.startsWith("https://")).toBe(true);
     expect(PRODUCT_FILM.src).not.toMatch(/localhost|127\.0\.0\.1|(?:^|\/\/)(?:192\.168\.|10\.)/);
   });
+
+  it("points at the published film file on the external media host", async () => {
+    const { PRODUCT_FILM, hasProductFilm } =
+      await vi.importActual<typeof import("@/lib/media")>("@/lib/media");
+    expect(hasProductFilm()).toBe(true);
+    expect(PRODUCT_FILM.src).toMatch(
+      /^https:\/\/[^/]+\/film\/incidentgpt-product-film-v5-1080p60\.mp4$/,
+    );
+  });
 });
